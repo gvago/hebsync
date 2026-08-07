@@ -1,0 +1,8 @@
+import iconv from "iconv-lite";
+const TIME_RE = /^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})/;
+export function decodeSubtitle(input) { if (typeof input === "string") return input.replace(/^\uFEFF/, ""); const bytes=Buffer.from(input); try{return new TextDecoder("utf-8",{fatal:true}).decode(bytes).replace(/^\uFEFF/,"");}catch{return iconv.decode(bytes,"win1255").replace(/^\uFEFF/,"");} } // A6: strict UTF-8 first, deterministic cp1255 fallback.
+function ms(h,m,s,x){return (((Number(h)*60+Number(m))*60)+Number(s))*1000+Number(x);}
+export function parseSrt(input){const lines=decodeSubtitle(input).replace(/\r\n?/g,"\n").split("\n"),cues=[];for(let i=0;i<lines.length;i++){const match=lines[i].trim().match(TIME_RE);if(!match)continue;const start=ms(...match.slice(1,5)),end=ms(...match.slice(5,9)),text=[];i++;while(i<lines.length&&lines[i].trim()!==""){text.push(lines[i]);i++;}if(end>=start)cues.push({start,end,text:text.join("\n")});}return cues;}
+function time(msValue){let value=Math.max(0,Math.round(msValue));const h=Math.floor(value/3600000);value%=3600000;const m=Math.floor(value/60000);value%=60000;const s=Math.floor(value/1000),x=value%1000;return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")},${String(x).padStart(3,"0")}`;}
+export function transformCues(cues,a,b){return cues.map(c=>({...c,start:Math.max(0,a*c.start+b),end:Math.max(0,a*c.end+b)}));}
+export function serializeSrt(cues){return cues.map((c,i)=>`${i+1}\n${time(c.start)} --> ${time(Math.max(c.start,c.end))}\n${c.text}`).join("\n\n")+"\n";}

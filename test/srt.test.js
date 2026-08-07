@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import iconv from "iconv-lite";
+import { decodeSubtitle, parseSrt, serializeSrt, transformCues } from "../src/srt.js";
+
+test("parses BOM CRLF missing indices and overlapping cues", () => {
+  const text = "\uFEFF00:00:01,000 --> 00:00:03,000\r\nhello\r\n\r\n2\r\n00:00:02,500 --> 00:00:04,000\r\nworld";
+  assert.deepEqual(parseSrt(text).map(({ start, end, text }) => ({ start, end, text })), [
+    { start: 1000, end: 3000, text: "hello" },
+    { start: 2500, end: 4000, text: "world" }
+  ]);
+});
+
+test("uses strict UTF-8 first and cp1255 fallback", () => {
+  assert.equal(decodeSubtitle(Buffer.from("שלום", "utf8")), "שלום");
+  assert.equal(decodeSubtitle(iconv.encode("שלום", "win1255")), "שלום");
+});
+
+test("transforms timing while preserving cue text and clamps negatives", () => {
+  const cues = [{ start: 100, end: 800, text: "אבג\nDEF" }];
+  const output = serializeSrt(transformCues(cues, 1, -500));
+  assert.match(output, /00:00:00,000 --> 00:00:00,300/);
+  assert.match(output, /אבג\nDEF/);
+});

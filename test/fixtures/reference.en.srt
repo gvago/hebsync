@@ -1,0 +1,71 @@
+1
+00:00:05,000 --> 00:00:06,200
+English reference line 1
+
+2
+00:00:08,220 --> 00:00:09,520
+English reference line 2
+
+3
+00:00:11,440 --> 00:00:12,840
+English reference line 3
+
+4
+00:00:14,660 --> 00:00:15,860
+English reference line 4
+
+5
+00:00:17,400 --> 00:00:18,700
+English reference line 5
+
+6
+00:00:20,620 --> 00:00:22,020
+English reference line 6
+
+7
+00:00:23,840 --> 00:00:25,040
+English reference line 7
+
+8
+00:00:27,060 --> 00:00:28,360
+English reference line 8
+
+9
+00:00:29,800 --> 00:00:31,200
+English reference line 9
+
+10
+00:00:33,020 --> 00:00:34,220
+English reference line 10
+
+11
+00:00:36,240 --> 00:00:37,540
+English reference line 11
+
+12
+00:00:39,460 --> 00:00:40,860
+English reference line 12
+
+13
+00:00:42,200 --> 00:00:43,400
+English reference line 13
+
+14
+00:00:45,420 --> 00:00:46,720
+English reference line 14
+
+15
+00:00:48,640 --> 00:00:50,040
+English reference line 15
+
+16
+00:00:51,860 --> 00:00:53,060
+English reference line 16
+
+17
+00:00:54,600 --> 00:00:55,900
+English reference line 17
+
+18
+00:00:57,820 --> 00:00:59,220
+English reference line 18
