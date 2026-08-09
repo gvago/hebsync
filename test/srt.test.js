@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import iconv from "iconv-lite";
 import { decodeSubtitle, parseSrt, serializeSrt, transformCues } from "../src/srt.js";
 
@@ -14,6 +15,18 @@ test("parses BOM CRLF missing indices and overlapping cues", () => {
 test("uses strict UTF-8 first and cp1255 fallback", () => {
   assert.equal(decodeSubtitle(Buffer.from("שלום", "utf8")), "שלום");
   assert.equal(decodeSubtitle(iconv.encode("שלום", "win1255")), "שלום");
+});
+
+test("keeps valid UTF-8 Hebrew when one byte is invalid", async () => {
+  const decoded = decodeSubtitle(await readFile(new URL("./fixtures/mixed-invalid-utf8.he.srt", import.meta.url)));
+  assert.match(decoded, /שלום עולם/);
+  assert.doesNotMatch(decoded, /׳/);
+});
+
+test("decodes a UTF-16LE BOM subtitle", async () => {
+  const decoded = decodeSubtitle(await readFile(new URL("./fixtures/utf16le-bom.he.srt", import.meta.url)));
+  assert.match(decoded, /שלום עולם/);
+  assert.doesNotMatch(decoded, /\u0000/);
 });
 
 test("transforms timing while preserving cue text and clamps negatives", () => {

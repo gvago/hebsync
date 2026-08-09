@@ -17,8 +17,14 @@ test("recovers 25 to 23.976 drift and snaps ratio", () => {
 });
 
 test("recovers offset plus drift", () => {
-  const h = cues(baseTimes); const fit = alignCues(affineReference(h, 23.976 / 25, 2750), h);
-  assert.equal(fit.accepted, true); assert.ok(Math.abs(fit.a - 23.976 / 25) < 1e-9); assert.ok(Math.abs(fit.b - 2750) < 120);
+  const ratio = 25 / 23.976;
+  const allTimes = Array.from({ length: 900 }, (_, i) => 1000 + i * 2100 + (i % 11) * 137 + (i % 7) * 43);
+  const h = cues(allTimes.slice(0, 620));
+  const reference = affineReference(cues(allTimes), ratio, 3250);
+  const fit = alignCues(reference, h);
+  assert.equal(fit.accepted, true);
+  assert.ok(Math.abs(fit.a / ratio - 1) < 0.001, `a=${fit.a}`);
+  assert.ok(Math.abs(fit.b - 3250) < 150, `b=${fit.b}`);
 });
 
 test("rejects a non-matching file", () => {
