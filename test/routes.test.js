@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { addUnsyncedNotice, createApp, validateFixParams } from "../src/app.js";
 
 async function withServer(app, fn) { const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r)); try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { await new Promise(r => server.close(r)); } }
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+class MemoryCache { constructor() { this.map = new Map(); } async get(key) { return this.map.get(key) ?? null; } async set(key, value) { this.map.set(key, value); } }
+const selectedSrt = "1\n00:00:02,000 --> 00:00:03,000\nשלום\n";
+const referenceSrt = "1\n00:00:03,000 --> 00:00:04,000\nhello\n";
+function slowAlignmentApp(cache, delay = 15) { return createApp({ cache, env: { SERVE_TIMEOUT_MS: "20", AI_VERIFY: "false" }, align: async () => { await sleep(delay); return { accepted: true, a: 1, b: 1000, residualMs: 0, coverage: 1, anchorOk: true, reason: "accepted" }; }, providers: { wizdom: { download: async () => selectedSrt }, opensubtitles: { search: async () => [], reference: async () => { await sleep(10); return { id: "ref" }; }, download: async () => referenceSrt } } }); }
 
 test("B2 validates all fix parameters", () => {
   assert.equal(validateFixParams({ videoHash: "0123456789abcdef", videoSize: "1234", provider: "wizdom", subId: "42" }), true);
@@ -28,5 +33,32 @@ test("manifest list degradation health and invalid fix are valid fast responses"
     const fallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(fallback.status, 200); assert.equal(await fallback.text(), "1\n00:00:01,000 --> 00:00:02,000\nשלום\n"); assert.equal(fallback.headers.get("x-hebsync-status"), "unsynced");
     const cachedFallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(cachedFallback.status, 200); assert.equal(cachedFallback.headers.get("x-hebsync-status"), "unsynced");
     const health = await (await fetch(`${base}/health`)).json(); assert.equal(health.status, "ok");
+  });
+});
+
+test("late accepted alignment replaces a timed-out unsynced response consistently", async () => {
+  await withServer(slowAlignmentApp(new MemoryCache()), async base => {
+    const url = `${base}/fix/0123456789abcdef/123/wizdom/77.srt?imdbId=tt0133093`;
+    const first = await fetch(url);
+    assert.equal(first.headers.get("x-hebsync-status"), "unsynced");
+    assert.match(await first.text(), /לא סונכרן/);
+    await sleep(40);
+    const second = await fetch(url);
+    assert.equal(second.headers.get("x-hebsync-status"), null);
+    assert.match(await second.text(), /00:00:03,000 --> 00:00:04,000/);
+  });
+});
+
+test("a timeout marker cannot permanently shadow a later successful alignment", async () => {
+  const cache = new MemoryCache();
+  await withServer(slowAlignmentApp(cache), async base => {
+    const url = `${base}/fix/0123456789abcdef/123/wizdom/78.srt?imdbId=tt0133093`;
+    const first = await fetch(url);
+    assert.equal(first.headers.get("x-hebsync-status"), "unsynced");
+    await first.text();
+    await sleep(40);
+    const second = await fetch(url);
+    assert.equal(second.headers.get("x-hebsync-status"), null);
+    assert.doesNotMatch(await second.text(), /לא סונכרן/);
   });
 });
