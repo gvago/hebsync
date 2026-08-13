@@ -64,3 +64,25 @@ test("unsynced notice never produces a zero or negative duration cue", () => {
     assert.ok(first.end > first.start, `bad notice duration for first cue at ${start}`);
   }
 });
+
+// Wizdom serves ZIP archives; only Ktuvit unzipped, so every Wizdom sub rendered as mojibake.
+test("wizdom download unzips the archive into readable Hebrew", async () => {
+  const zip = await new Promise((resolve, reject) => {
+    const srt = Buffer.from("1\n00:00:01,000 --> 00:00:02,000\nשלום עולם\n", "utf8");
+    import("node:zlib").then(({ deflateRaw }) => deflateRaw(srt, (err, deflated) => {
+      if (err) return reject(err);
+      const name = Buffer.from("sub.srt"), head = Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(8, 8);
+      head.writeUInt32LE(deflated.length, 18); head.writeUInt32LE(srt.length, 22);
+      head.writeUInt16LE(name.length, 26);
+      resolve(Buffer.concat([head, name, deflated]));
+    }));
+  });
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(zip, { headers: { "content-type": "application/zip" } });
+  try {
+    const text = String(await createProviders({}).wizdom.download("8792"));
+    assert.match(text, /שלום עולם/, "zip must be inflated, not decoded as raw archive bytes");
+    assert.ok(!text.includes("PK"), "no archive header should survive into the served subtitle");
+  } finally { globalThis.fetch = original; }
+});
