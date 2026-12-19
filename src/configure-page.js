@@ -1,4 +1,4 @@
-// Configure page: Stremio device-link connect (primary) and manual Torrentio/TorBox paste (fallback). All dynamic text goes through textContent.
+// Configure page: Stremio device-link connect (primary) and manual Torrentio/debrid paste (fallback). All dynamic text goes through textContent.
 export const CONFIGURE_PAGE = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -47,11 +47,11 @@ a{color:var(--accent2)}
 <body>
 <main>
   <div class="brand"><div class="logo">ע</div><h1>HebSync</h1></div>
-  <p class="tag">Hebrew subtitles, retimed to the exact file you play — including your TorBox streams.<span>כתוביות בעברית, מסונכרנות בדיוק לקובץ שאתם צופים בו</span></p>
+  <p class="tag">Hebrew subtitles, retimed to the exact file you play — including your TorBox and Real-Debrid streams.<span>כתוביות בעברית, מסונכרנות בדיוק לקובץ שאתם צופים בו</span></p>
 
   <section class="card" id="step-start">
     <h2>Connect your Stremio</h2>
-    <p>One step. HebSync finds your Torrentio TorBox setup and adds itself to your Stremio — no keys to copy.</p>
+    <p>One step. HebSync finds your Torrentio TorBox or Real-Debrid setup and adds itself to your Stremio — no keys to copy.</p>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
   </section>
@@ -66,9 +66,9 @@ a{color:var(--accent2)}
   </section>
 
   <section class="card hidden" id="step-key">
-    <h2>Add your TorBox key</h2>
-    <p>You're connected, but there's no Torrentio TorBox addon in your Stremio to take the key from. Paste your TorBox API key — find it at <a href="https://torbox.app/settings" target="_blank" rel="noopener">torbox.app → Settings → API Key</a>.</p>
-    <label for="tbkey">TorBox API key</label>
+    <h2>Add your debrid key</h2>
+    <p>You're connected, but there's no Torrentio TorBox or Real-Debrid addon in your Stremio to take the key from. Paste your key — <a href="https://torbox.app/settings" target="_blank" rel="noopener">TorBox: Settings → API Key</a>, or <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener">Real-Debrid: API token</a>.</p>
+    <label for="tbkey">TorBox API key or Real-Debrid API token</label>
     <input id="tbkey" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
     <div class="err hidden" id="key-err"></div>
     <button class="btn" id="finish">Finish</button>
@@ -89,18 +89,18 @@ a{color:var(--accent2)}
 
   <details class="card" id="manual">
     <summary>Prefer to do it manually?</summary>
-    <p>Paste your Torrentio TorBox addon URL (it contains <code>torbox=</code>) or a TorBox API key, and install the link yourself.</p>
-    <label for="manual-in">Torrentio URL or TorBox key</label>
+    <p>Paste your Torrentio addon URL (it contains <code>torbox=</code> or <code>realdebrid=</code>) or a TorBox / Real-Debrid key, and install the link yourself.</p>
+    <label for="manual-in">Torrentio URL or debrid key</label>
     <input id="manual-in" autocomplete="off" spellcheck="false" placeholder="https://torrentio.strem.fun/…torbox=…/manifest.json">
     <div class="err hidden" id="manual-err"></div>
     <button class="btn ghost" id="manual-go">Get my install link</button>
     <div class="hidden" id="manual-out">
-      <p style="margin-top:1rem">Your personal link — it holds your TorBox config, encrypted. Don't share it.</p>
+      <p style="margin-top:1rem">Your personal link — it holds your debrid config, encrypted. Don't share it.</p>
       <div class="row"><a class="btn" id="manual-install">Install in Stremio</a><button class="btn ghost" id="manual-copy">Copy link</button></div>
     </div>
   </details>
 
-  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your TorBox key lives only inside your encrypted personal addon link; the server keeps no copy.</p>
+  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your debrid key lives only inside your encrypted personal addon link; the server keeps no copy.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id), steps = ["step-start","step-code","step-key","step-done","step-error"];
@@ -129,14 +129,14 @@ $("finish").onclick = async () => {
   $("finish").disabled = true; err("key-err");
   const d = await post("/api/link/finish", { session, torbox: $("tbkey").value.trim() }); $("finish").disabled = false;
   if (d.status === "installed") return installed(d);
-  if (d.status === "bad_key") return err("key-err", "TorBox didn't accept that key. Check it and try again.");
+  if (d.status === "bad_key") return err("key-err", "TorBox / Real-Debrid didn't accept that key. Check it and try again.");
   fail(d.message);
 };
 $("retry").onclick = () => { clearTimeout(polling); session = null; show("step-start"); };
 $("manual-go").onclick = async () => {
   err("manual-err"); $("manual-out").classList.add("hidden");
   const d = await post("/api/manual", { torrentio: $("manual-in").value.trim() });
-  if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox=, or a TorBox API key.");
+  if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
   $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };
 $("manual-copy").onclick = async e => { try { await navigator.clipboard.writeText(e.target.dataset.url); e.target.textContent = "Copied"; } catch { prompt("Copy your link:", e.target.dataset.url); } };

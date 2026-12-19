@@ -1,21 +1,24 @@
-// Release-bound stream source for any user: their own Torrentio TorBox config travels encrypted inside their install URL and subtitle URLs.
+// Release-bound stream source for any user: their own Torrentio debrid (TorBox or Real-Debrid) config travels encrypted inside their install URL and subtitle URLs.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-const TORRENTIO_RESOLVE = /\/resolve\/torbox\/[^/]+\/([0-9a-f]{40})\/[^/]+\/(\d+)\//i; // shortcut: coupled to Torrentio's resolve URL shape; unmatched streams are left out, never guessed.
+const TORRENTIO_RESOLVE = /\/resolve\/(?:torbox|realdebrid)\/[^/]+\/([0-9a-f]{40})\/[^/]+\/(\d+)\//i; // shortcut: coupled to Torrentio's resolve URL shape; unmatched streams are left out, never guessed.
 export const ID_RE = /^tt\d{1,10}(:\d{1,4}:\d{1,5})?$/;
-const TORRENTIO_HOST = "torrentio.strem.fun", DEFAULT_HOSTS = ["torbox.app", "tb-cdn.st"];
+const TORRENTIO_HOST = "torrentio.strem.fun", DEFAULT_HOSTS = ["torbox.app", "tb-cdn.st", "real-debrid.com"];
+export const DEBRID = { torbox: { key: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, cached: "TB+" }, realdebrid: { key: /^[A-Z0-9]{40,64}$/, cached: "RD+" } };
+export function keyProvider(key) { return Object.keys(DEBRID).find(name => DEBRID[name].key.test(key || "")) || null; }
+export function debridOf(torrentio) { return /(?:^|[|/]|%7C)(torbox|realdebrid)=/i.exec(torrentio || "")?.[1].toLowerCase() || null; }
 
 export function releaseConfig(env) {
   const secret = env.RELEASE_SYNC_SECRET || "", hosts = (env.RELEASE_SYNC_HOSTS || DEFAULT_HOSTS.join(",")).split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
   return { enabled: secret.length >= 24, key: createHash("sha256").update(`hebsync-release|${secret}`).digest(), hosts: [TORRENTIO_HOST, ...hosts] };
 }
-// Accepts a configured Torrentio URL (with torbox=) or a bare TorBox API key; returns the Torrentio base URL or null.
+// Accepts a configured Torrentio URL (torbox= or realdebrid=) or a bare TorBox / Real-Debrid key; returns the Torrentio base URL or null.
 export function normalizeTorrentio(input) {
   const raw = String(input || "").trim();
-  if (/^[A-Za-z0-9-]{20,64}$/.test(raw)) return `https://${TORRENTIO_HOST}/torbox=${raw}`;
+  const bare = keyProvider(raw); if (bare) return `https://${TORRENTIO_HOST}/${bare}=${raw}`;
   let u; try { u = new URL(raw.replace(/^stremio:\/\//, "https://")); } catch { return null; }
   const path = u.pathname.replace(/\/manifest\.json$/, "").replace(/\/configure$/, "").replace(/\/$/, "");
   if (u.protocol !== "https:" || u.hostname !== TORRENTIO_HOST || u.username || u.password || u.port || u.search || u.hash) return null;
-  if (!/^\/[A-Za-z0-9=|,%._-]{1,600}$/.test(path) || !/(^|[|/]|%7C)torbox=[A-Za-z0-9-]{20,64}/i.test(path)) return null;
+  if (!/^\/[A-Za-z0-9=|,%._-]{1,600}$/.test(path) || !/(^|[|/]|%7C)(torbox|realdebrid)=[A-Za-z0-9-]{20,64}/i.test(path)) return null;
   return `https://${TORRENTIO_HOST}${path}`;
 }
 export function seal(config, value) { const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", config.key, iv), body = Buffer.concat([c.update(JSON.stringify(value)), c.final()]); return Buffer.concat([iv, body, c.getAuthTag()]).toString("base64url"); }

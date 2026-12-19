@@ -44,7 +44,7 @@ Stremio subtitle requests carry no playback URL, so exact-file sync also needs H
 The personal addon relists the user's Torrentio TorBox streams with HebSync subtitles bound to each stream's `infoHash` + `fileIdx`. On fetch, HebSync re-resolves that stream with the user's own config. It reads only the Matroska `SeekHead`/`Info`/`Tracks`/`Cues` with bounded range requests and retimes the Hebrew cues piecewise against the English text track's cue onsets. Weak evidence falls back to the OpenSubtitles reference path, matched by this file's hash, then to the unmodified subtitle. File indexes and retimed output are shared across users, keyed by `infoHash` + `fileIdx`.
 
 - `RELEASE_SYNC_SECRET`: 24+ character server secret; rotating it invalidates every issued install link. Disabled when unset.
-- `RELEASE_SYNC_HOSTS`: host suffixes allowed after the Torrentio redirect, default `torbox.app,tb-cdn.st`.
+- `RELEASE_SYNC_HOSTS`: host suffixes allowed after the Torrentio redirect, default `torbox.app,tb-cdn.st,real-debrid.com`.
 - `INDEX_TIMEOUT_MS` (default 4000), `TORRENTIO_TIMEOUT_MS` (default 8000).
 
 ## Tests

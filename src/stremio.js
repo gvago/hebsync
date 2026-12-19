@@ -1,6 +1,6 @@
-// Stremio device-link login and addon-collection install, plus TorBox key check. Fixed hosts only; auth keys are never logged or stored.
-import { normalizeTorrentio } from "./release.js";
-const LINK = "https://link.stremio.com/api/v2", API = "https://api.strem.io/api", TORBOX = "https://api.torbox.app/v1/api";
+// Stremio device-link login and addon-collection install, plus debrid key checks. Fixed hosts only; auth keys are never logged or stored.
+import { keyProvider, normalizeTorrentio } from "./release.js";
+const LINK = "https://link.stremio.com/api/v2", API = "https://api.strem.io/api", TORBOX = "https://api.torbox.app/v1/api", REALDEBRID = "https://api.real-debrid.com/rest/1.0";
 
 async function getJson(fetchImpl, url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -30,7 +30,7 @@ export async function linkRead(fetchImpl, code) {
 export async function getAddons(fetchImpl, authKey) { const r = await api(fetchImpl, "addonCollectionGet", { type: "AddonCollectionGet", authKey, update: true }); if (!Array.isArray(r.addons)) throw new Error("stremio addons unavailable"); return r.addons; }
 // Masked e-mail of the approving account, so a wrong-account approval is visible ("gu…@gmail.com").
 export async function accountHint(fetchImpl, authKey) { try { const u = await api(fetchImpl, "getUser", { type: "GetUser", authKey }), m = /^([^@]{1,2})[^@]*@(.+)$/.exec(u?.email || ""); return m ? `${m[1]}…@${m[2]}` : null; } catch { return null; } }
-export function findTorrentioTorbox(addons) { for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; } return null; }
+export function findTorrentioDebrid(addons) { for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; } return null; }
 // Puts the personal descriptor where HebSync already sits (replacing plain or older personal installs), else appends it. Everything else is sent back unchanged.
 export async function installPersonal(fetchImpl, authKey, addons, descriptor) {
   const id = descriptor.manifest.id, at = addons.findIndex(a => a?.manifest?.id === id), next = addons.filter((a, i) => a?.manifest?.id !== id || i === at).map(a => a?.manifest?.id === id ? descriptor : a);
@@ -40,7 +40,8 @@ export async function installPersonal(fetchImpl, authKey, addons, descriptor) {
   if (!check.some(a => a?.transportUrl === descriptor.transportUrl)) throw new Error("stremio install not confirmed");
   return { replaced: at >= 0 };
 }
-export async function torboxKeyValid(fetchImpl, key) {
-  if (!/^[A-Za-z0-9-]{20,64}$/.test(key || "")) return false;
-  try { const out = await getJson(fetchImpl, `${TORBOX}/user/me`, { headers: { Authorization: `Bearer ${key}` } }); return out?.success === true; } catch { return false; }
+// Checks a bare key with the service its format belongs to; returns "torbox" / "realdebrid" or null.
+export async function debridKeyValid(fetchImpl, key) {
+  const provider = keyProvider(key); if (!provider) return null;
+  try { const out = await getJson(fetchImpl, provider === "torbox" ? `${TORBOX}/user/me` : `${REALDEBRID}/user`, { headers: { Authorization: `Bearer ${key}` } }); return (provider === "torbox" ? out?.success === true : Number.isInteger(out?.id)) ? provider : null; } catch { return null; }
 }

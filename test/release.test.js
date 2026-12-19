@@ -89,11 +89,14 @@ test("range reader refuses ignored ranges, unsafe redirects, bad URLs and slow s
   await assert.rejects(reader(fakeNet({ files: { [`${hashA}-3`]: file } }), "a-3", { maxBytes: 1000 }).read(0, 4096), e => e.reason === "byte_budget");
 });
 const TB = "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef";
-test("only Torrentio TorBox configs or bare TorBox keys are accepted", () => {
+test("only Torrentio TorBox / Real-Debrid configs or bare keys of those formats are accepted", () => {
   assert.equal(normalizeTorrentio(`${TB}/manifest.json`), TB);
   assert.equal(normalizeTorrentio("stremio://torrentio.strem.fun/sort=qualitysize|torbox=SECRETKEY0123456789abcdef/manifest.json"), "https://torrentio.strem.fun/sort=qualitysize|torbox=SECRETKEY0123456789abcdef");
-  assert.equal(normalizeTorrentio("SECRETKEY0123456789abcdef"), TB);
-  for (const bad of ["https://evil.example/torbox=SECRETKEY0123456789abcdef", "http://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", "https://torrentio.strem.fun/realdebrid=SECRETKEY0123456789abcdef", "https://u:p@torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef?x=1", "https://torrentio.strem.fun/a/b/torbox=SECRETKEY0123456789abcdef", "short"]) assert.equal(normalizeTorrentio(bad), null, bad);
+  assert.equal(normalizeTorrentio("0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b"), "https://torrentio.strem.fun/torbox=0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b");
+  assert.equal(normalizeTorrentio("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP"), "https://torrentio.strem.fun/realdebrid=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP");
+  assert.equal(normalizeTorrentio("https://torrentio.strem.fun/sort=qualitysize|realdebrid=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP/manifest.json"), "https://torrentio.strem.fun/sort=qualitysize|realdebrid=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP");
+  assert.equal(normalizeTorrentio("SECRETKEY0123456789abcdef"), null, "bare keys must look like a TorBox UUID or a Real-Debrid token");
+  for (const bad of ["https://evil.example/torbox=SECRETKEY0123456789abcdef", "http://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", "https://torrentio.strem.fun/premiumize=SECRETKEY0123456789abcdef", "https://u:p@torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef?x=1", "https://torrentio.strem.fun/a/b/torbox=SECRETKEY0123456789abcdef", "short"]) assert.equal(normalizeTorrentio(bad), null, bad);
 });
 test("user configs and file references are encrypted, authenticated and bound to infoHash, file index and episode", () => {
   const config = releaseConfig({ RELEASE_SYNC_SECRET: "s".repeat(32) }), ref = signRef(config, { torrentio: TB, h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
@@ -203,6 +206,7 @@ function fakeStremio({ addons, approveAfter = 1, torboxKeys = [] }) {
       if (u.pathname.endsWith("addonCollectionSet")) { state.sets.push(body.addons); state.addons = body.addons; return j({ result: { success: true } }); }
     }
     if (u.hostname === "api.torbox.app") return j({ success: torboxKeys.includes((opts.headers?.Authorization || "").replace("Bearer ", "")) });
+    if (u.hostname === "api.real-debrid.com") return torboxKeys.includes((opts.headers?.Authorization || "").replace("Bearer ", "")) ? j({ id: 7 }) : new Response(JSON.stringify({ error: "bad_token" }), { status: 401 });
     return null;
   };
   return { fetchImpl, state };
@@ -228,17 +232,17 @@ test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync
     const personal = await (await fetch(`${base}${localPath(after[1].transportUrl)}`)).json(); assert.equal(personal.id, "org.hebsync");
   });
 });
-test("connect without a Torrentio TorBox addon asks for a TorBox key, checks it with TorBox, then installs", async () => {
-  const fake = fakeStremio({ addons: [desc("cinemeta", "https://v3-cinemeta.strem.io/manifest.json")], torboxKeys: ["GOODKEY0123456789abcdef"] }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
+test("connect without a Torrentio debrid addon asks for a key, checks it with its service, then installs", async () => {
+  const fake = fakeStremio({ addons: [desc("cinemeta", "https://v3-cinemeta.strem.io/manifest.json")], torboxKeys: ["0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b"] }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
   await withServer(app, async base => {
     const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await connect(base, post);
     assert.equal(d.status, "need_key"); assert.ok(!d.session.includes("AUTHKEY") && !Buffer.from(d.session, "base64url").toString("latin1").includes("AUTHKEY"));
-    assert.equal((await (await post("/api/link/finish", { session: d.session, torbox: "BADKEY0123456789abcdefg" })).json()).status, "bad_key");
+    assert.equal((await (await post("/api/link/finish", { session: d.session, torbox: "11111111-2222-4333-8444-555555555555" })).json()).status, "bad_key");
     assert.equal(fake.state.sets.length, 0);
-    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "GOODKEY0123456789abcdef" })).json(), { status: "installed", replaced: false, account: "or…@gmail.com" });
+    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b" })).json(), { status: "installed", replaced: false, account: "or…@gmail.com" });
     assert.deepEqual(fake.state.sets[0].map(a => a.manifest.id), ["cinemeta", "org.hebsync"]);
-    assert.equal((await (await post("/api/link/finish", { session: "forged", torbox: "GOODKEY0123456789abcdef" })).json()).status, "error");
+    assert.equal((await (await post("/api/link/finish", { session: "forged", torbox: "0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b" })).json()).status, "error");
     assert.equal((await (await post("/api/link/poll", { session: d.session })).json()).status, "error", "a key session can't be replayed as a link session");
   });
 });
@@ -258,5 +262,26 @@ test("personal subtitle list finds the exact cached TorBox file by size among sa
     assert.ok(!net.calls.paths.some(p => p.includes("c".repeat(40))), "uncached [TB download] stream never probed");
     const [miss] = await list(12345), redirect = await fetch(`${base}${localPath(miss.url)}`, { redirect: "manual" });
     assert.equal(redirect.status, 302); assert.match(redirect.headers.get("location"), /\/fix\/0000000000000000\/12345\/wizdom\/42\.srt\?imdbId=tt11218290&season=2&episode=4&filename=Same\.mkv$/);
+  });
+});
+
+test("connect takes a Real-Debrid key, validated with Real-Debrid, and the matcher accepts [RD+] streams", async () => {
+  const fake = fakeStremio({ addons: [desc("com.stremio.torrentio.addon", "https://torrentio.strem.fun/realdebrid=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP/manifest.json")] }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
+  await withServer(app, async base => {
+    const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal((await connect(base, post)).status, "installed", "found the Real-Debrid Torrentio addon");
+  });
+  const fake2 = fakeStremio({ addons: [], torboxKeys: ["ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP"] }), r2 = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake2.fetchImpl });
+  await withServer(r2.app, async base => {
+    const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await connect(base, post); assert.equal(d.status, "need_key");
+    assert.equal((await (await post("/api/link/finish", { session: d.session, torbox: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP" })).json()).status, "installed");
+  });
+  const engA = englishCues(400, 1), file = buildMkv({ cues: engA }), rdStream = { name: "[RD+] Torrentio\n4k", url: `https://torrentio.strem.fun/resolve/realdebrid/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP/${hashA}/null/3/Same.mkv`, behaviorHints: { filename: "Same.mkv" } };
+  const r3 = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [rdStream], subs: { 42: hebrewSrt(engA, [4550, 550], [200]) } });
+  const user = seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: "https://torrentio.strem.fun/realdebrid=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP" });
+  await withServer(r3.app, async base => {
+    const [sub] = (await (await fetch(`${base}/u/${user}/subtitles/series/tt11218290:2:4/filename=Same.mkv&videoSize=${file.length}.json`)).json()).subtitles;
+    assert.equal((await fetch(`${base}${localPath(sub.url)}`)).headers.get("x-hebsync-method"), "index");
   });
 });
