@@ -119,7 +119,7 @@ const streamFor = (h, i, filename) => ({ name: "Torrentio\n4k", title: filename,
 function releaseApp({ files, streams, subs, reference = null, env = {}, net: netOpts = {}, extraFetch }) {
   const net = fakeNet({ files, streams, ...netOpts }), refCalls = [];
   const realFetch = globalThis.fetch, appFetch = async (url, opts) => new URL(url).hostname === "127.0.0.1" ? realFetch(url, opts) : (extraFetch && await extraFetch(url, opts)) || net.fetchImpl(url, opts);
-  const app = createApp({ cache: new MemoryCache(), fetch: appFetch, env: { RELEASE_SYNC_SECRET: SECRET, RELEASE_SYNC_HOSTS: "tb.example", PUBLIC_BASE_URL: "https://hebsync.example", AI_VERIFY: "false", RATE_BURST: "100", ...env },
+  const app = createApp({ cache: new MemoryCache(), fetch: appFetch, env: { RELEASE_SYNC_SECRET: SECRET, RELEASE_SYNC_HOSTS: "tb.example", LINK_POLL_MS: "20", PUBLIC_BASE_URL: "https://hebsync.example", AI_VERIFY: "false", RATE_BURST: "100", ...env },
     providers: { wizdom: { search: async () => Object.keys(subs).map(id => ({ id, release: "Sweetpea S02E04 NOW WEB-DL", provider: "wizdom" })), download: async id => subs[id] }, opensubtitles: { search: async () => [], reference: async ctx => { refCalls.push(ctx); return reference; }, download: async () => "" } } });
   return { app, net, refCalls };
 }
@@ -215,7 +215,7 @@ const desc = (id, transportUrl, name = id) => ({ transportUrl, transportName: "h
 async function connect(base, post) {
   const start = await (await post("/api/link/start", {})).json();
   assert.equal(start.code, "AB12"); assert.ok(!JSON.stringify(start).includes("AUTHKEY"));
-  let d; for (let i = 0; i < 4; i++) { d = await (await post("/api/link/poll", { session: start.session })).json(); if (d.status !== "pending") break; }
+  let d; for (let i = 0; i < 100; i++) { d = await (await post("/api/link/poll", { session: start.session })).json(); if (d.status !== "pending") break; await new Promise(r => setTimeout(r, 20)); }
   return d;
 }
 test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync in place, leaving the rest untouched", async () => {
@@ -314,5 +314,18 @@ test("a subtitle URL from the hint-less first list uses the size/hash Stremio se
     await new Promise(r => setTimeout(r, 300));
     await list(`filename=Same.mkv&videoSize=${fileA.length}&videoHash=0123456789abcdef`);
     assert.equal((await pending).headers.get("x-hebsync-method"), "index", "waited for the hints and matched file A");
+  });
+});
+
+test("approval is collected and installed by the server even if the page never polls again", async () => {
+  const before = [desc("org.hebsync", "https://hebsync.example/manifest.json"), desc("com.stremio.torrentio.addon", "https://torrentio.strem.fun/torbox=0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b/manifest.json")];
+  const fake = fakeStremio({ addons: before, approveAfter: 2 }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
+  await withServer(app, async base => {
+    const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const start = await (await post("/api/link/start", {})).json();   // user opens the link and this page is gone
+    for (let i = 0; i < 50 && !fake.state.sets.length; i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal(fake.state.sets.length, 1, "installed without any further page requests");
+    assert.match(fake.state.sets[0][0].transportUrl, /\/u\/[\w-]+\/manifest\.json$/);
+    assert.equal((await (await post("/api/link/poll", { session: start.session })).json()).status, "installed", "a page that does come back sees the result");
   });
 });

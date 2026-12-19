@@ -58,11 +58,11 @@ a{color:var(--accent2)}
 
   <section class="card hidden" id="step-code">
     <h2>Approve on Stremio</h2>
-    <p>Open this link on any device signed in to <b>the Stremio account you watch on</b> — the one on your TV — and approve. HebSync is added to whichever account approves.</p>
+    <p>Open this link on any device signed in to <b>the Stremio account you watch on</b> — the one on your TV. Stremio will say <b>“Remote login to new device succeeded”</b>: that's the approval, nothing to click. HebSync then adds itself to that account within a few seconds — you don't need to come back here. Restart Stremio to see it.</p>
     <div class="code" id="code"></div>
     <img class="qr" id="qr" alt="QR code for the Stremio approval link">
     <a class="btn" id="link" target="_blank" rel="noopener">Open link.stremio.com</a>
-    <div class="wait"><div class="spin"></div><span id="wait-text">Waiting for approval…</span></div>
+    <div class="wait"><div class="spin"></div><span id="wait-text">Waiting for Stremio… you can leave this page</span></div>
   </section>
 
   <section class="card hidden" id="step-key">
