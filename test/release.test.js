@@ -113,9 +113,9 @@ const SECRET = "k".repeat(32);
 class MemoryCache { constructor() { this.map = new Map(); } async get(k) { return this.map.get(k) ?? null; } async set(k, v) { this.map.set(k, v); } }
 async function withServer(app, fn) { const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r)); try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { await new Promise(r => server.close(r)); } }
 const streamFor = (h, i, filename) => ({ name: "Torrentio\n4k", title: filename, url: `https://torrentio.strem.fun/resolve/torbox/SECRETKEY0123456789abcdef/${h}/null/${i}/${filename}`, behaviorHints: { bingeGroup: `torrentio|${h}`, filename } });
-function releaseApp({ files, streams, subs, reference = null, env = {}, net: netOpts = {} }) {
+function releaseApp({ files, streams, subs, reference = null, env = {}, net: netOpts = {}, extraFetch }) {
   const net = fakeNet({ files, streams, ...netOpts }), refCalls = [];
-  const realFetch = globalThis.fetch, appFetch = (url, opts) => new URL(url).hostname === "127.0.0.1" ? realFetch(url, opts) : net.fetchImpl(url, opts);
+  const realFetch = globalThis.fetch, appFetch = async (url, opts) => new URL(url).hostname === "127.0.0.1" ? realFetch(url, opts) : (extraFetch && await extraFetch(url, opts)) || net.fetchImpl(url, opts);
   const app = createApp({ cache: new MemoryCache(), fetch: appFetch, env: { RELEASE_SYNC_SECRET: SECRET, RELEASE_SYNC_HOSTS: "tb.example", PUBLIC_BASE_URL: "https://hebsync.example", AI_VERIFY: "false", RATE_BURST: "100", ...env },
     providers: { wizdom: { search: async () => Object.keys(subs).map(id => ({ id, release: "Sweetpea S02E04 NOW WEB-DL", provider: "wizdom" })), download: async id => subs[id] }, opensubtitles: { search: async () => [], reference: async ctx => { refCalls.push(ctx); return reference; }, download: async () => "" } } });
   return { app, net, refCalls };
@@ -128,11 +128,12 @@ test("configure issues a personal install link; only valid configs list file-ide
     const plain = await (await fetch(`${base}/manifest.json`)).json();
     assert.equal(plain.behaviorHints.configurable, true); assert.deepEqual(plain.resources, ["subtitles"]);
     assert.equal((await fetch(`${base}/configure`)).status, 200);
-    const bad = await fetch(`${base}/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://evil.example/torbox=SECRETKEY0123456789abcdef" }) });
-    assert.equal(bad.status, 400);
-    const page = await (await fetch(`${base}/release/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef/manifest.json" }) })).text();
-    const install = page.match(/value="(https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json)"/)[1];
-    assert.ok(!page.includes("SECRETKEY"), "configure response never echoes the key");
+    const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal((await post("/api/manual", { torrentio: "https://evil.example/torbox=SECRETKEY0123456789abcdef" })).status, 400);
+    const manual = await post("/api/manual", { torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef/manifest.json" }), manualText = await manual.text();
+    const install = JSON.parse(manualText).installUrl;
+    assert.match(install, /^https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json$/);
+    assert.ok(!manualText.includes("SECRETKEY"), "the response never echoes the key");
     const personal = await (await fetch(`${base}${localPath(install)}`)).json();
     assert.equal(personal.id, plain.id, "same id, so installing replaces plain HebSync"); assert.deepEqual(personal.resources, ["subtitles", "stream"]);
     assert.ok(Array.isArray((await (await fetch(`${base}${localPath(install).replace("manifest.json", "subtitles/series/tt11218290:2:4/filename=Same.mkv.json")}`)).json()).subtitles));
@@ -185,5 +186,58 @@ test("slow file reads time out to the unmodified subtitle", async () => {
   await withServer(app, async base => {
     const res = await fetch(`${base}/rs/${ref}/wizdom/42.srt`);
     assert.equal(res.headers.get("x-hebsync-method"), "timeout"); assert.match(await res.text(), /HebSync: לא סונכרן/);
+  });
+});
+
+// ---- Stremio device-link connect ----
+function fakeStremio({ addons, approveAfter = 1, torboxKeys = [] }) {
+  const state = { reads: 0, sets: [], addons: structuredClone(addons) };
+  const fetchImpl = async (url, opts = {}) => {
+    const u = new URL(url), body = opts.body ? JSON.parse(opts.body) : null, j = v => new Response(JSON.stringify(v));
+    if (u.hostname === "link.stremio.com" && u.pathname.endsWith("/create")) return j({ result: { success: true, code: "AB12", link: "https://link.stremio.com/AB12" } });
+    if (u.hostname === "link.stremio.com" && u.pathname.endsWith("/read")) return ++state.reads > approveAfter ? j({ result: { authKey: "AUTHKEY_abcdef123456" } }) : j({ error: { code: 101, message: "Invalid or expired token" } });
+    if (u.hostname === "api.strem.io") {
+      if (body.authKey !== "AUTHKEY_abcdef123456") return j({ error: { message: "auth" } });
+      if (u.pathname.endsWith("addonCollectionGet")) return j({ result: { addons: state.addons } });
+      if (u.pathname.endsWith("addonCollectionSet")) { state.sets.push(body.addons); state.addons = body.addons; return j({ result: { success: true } }); }
+    }
+    if (u.hostname === "api.torbox.app") return j({ success: torboxKeys.includes((opts.headers?.Authorization || "").replace("Bearer ", "")) });
+    return null;
+  };
+  return { fetchImpl, state };
+}
+const desc = (id, transportUrl, name = id) => ({ transportUrl, transportName: "http", manifest: { id, name, version: "1" }, flags: {} });
+async function connect(base, post) {
+  const start = await (await post("/api/link/start", {})).json();
+  assert.equal(start.code, "AB12"); assert.ok(!JSON.stringify(start).includes("AUTHKEY"));
+  let d; for (let i = 0; i < 4; i++) { d = await (await post("/api/link/poll", { session: start.session })).json(); if (d.status !== "pending") break; }
+  return d;
+}
+test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync in place, leaving the rest untouched", async () => {
+  const before = [desc("cinemeta", "https://v3-cinemeta.strem.io/manifest.json"), desc("org.hebsync", "https://hebsync.example/manifest.json"), desc("com.stremio.torrentio.addon", "https://torrentio.strem.fun/sort=qualitysize|torbox=USERKEY0123456789abcdef/manifest.json"), desc("org.hebsync.release", "https://hebsync.example/u/old/manifest.json")];
+  const fake = fakeStremio({ addons: before }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
+  await withServer(app, async base => {
+    const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await connect(base, post);
+    assert.deepEqual(d, { status: "installed", replaced: true });
+    const after = fake.state.sets[0];
+    assert.deepEqual(after.map(a => a.manifest.id), ["cinemeta", "org.hebsync", "com.stremio.torrentio.addon", "org.hebsync.release"]);
+    assert.match(after[1].transportUrl, /^https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json$/); assert.deepEqual(after[1].manifest.resources, ["subtitles", "stream"]);
+    assert.deepEqual([after[0], after[2], after[3]], [before[0], before[2], before[3]]);
+    const personal = await (await fetch(`${base}${localPath(after[1].transportUrl)}`)).json(); assert.equal(personal.id, "org.hebsync");
+  });
+});
+test("connect without a Torrentio TorBox addon asks for a TorBox key, checks it with TorBox, then installs", async () => {
+  const fake = fakeStremio({ addons: [desc("cinemeta", "https://v3-cinemeta.strem.io/manifest.json")], torboxKeys: ["GOODKEY0123456789abcdef"] }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
+  await withServer(app, async base => {
+    const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await connect(base, post);
+    assert.equal(d.status, "need_key"); assert.ok(!d.session.includes("AUTHKEY") && !Buffer.from(d.session, "base64url").toString("latin1").includes("AUTHKEY"));
+    assert.equal((await (await post("/api/link/finish", { session: d.session, torbox: "BADKEY0123456789abcdefg" })).json()).status, "bad_key");
+    assert.equal(fake.state.sets.length, 0);
+    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "GOODKEY0123456789abcdef" })).json(), { status: "installed", replaced: false });
+    assert.deepEqual(fake.state.sets[0].map(a => a.manifest.id), ["cinemeta", "org.hebsync"]);
+    assert.equal((await (await post("/api/link/finish", { session: "forged", torbox: "GOODKEY0123456789abcdef" })).json()).status, "error");
+    assert.equal((await (await post("/api/link/poll", { session: d.session })).json()).status, "error", "a key session can't be replayed as a link session");
   });
 });
