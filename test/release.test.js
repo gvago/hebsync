@@ -33,7 +33,7 @@ function fakeNet({ files = {}, streams = [], ignoreRange = false, redirectTo, de
     if (u.hostname === "torrentio.strem.fun" && u.pathname.includes("/stream/")) { calls.torrentio++; return new Response(JSON.stringify({ streams })); }
     if (u.hostname === "torrentio.strem.fun" && u.pathname.includes("/resolve/")) { const m = u.pathname.match(/\/([0-9a-f]{40})\/null\/(\d+)\//); return new Response(null, { status: 302, headers: { location: redirectTo || `https://cdn.tb.example/dl/${m[1]}-${m[2]}` } }); }
     if (u.hostname.endsWith("tb.example") || u.hostname === "evil.example") {
-      calls.cdn++; const file = files[u.pathname.split("/").pop()]; if (!file) return new Response("nf", { status: 404 });
+      calls.cdn++; (calls.paths ||= []).push(u.pathname); const file = files[u.pathname.split("/").pop()]; if (!file) return new Response("nf", { status: 404 });
       if (ignoreRange) return new Response(file, { status: 200 });
       const [, a, b] = opts.headers.Range.match(/bytes=(\d+)-(\d+)/), start = Number(a), end = Math.min(Number(b), file.length - 1), chunk = file.subarray(start, end + 1); calls.bytes += chunk.length;
       return new Response(chunk, { status: 206, headers: { "content-range": `bytes ${start}-${end}/${file.length}` } });
@@ -240,5 +240,23 @@ test("connect without a Torrentio TorBox addon asks for a TorBox key, checks it 
     assert.deepEqual(fake.state.sets[0].map(a => a.manifest.id), ["cinemeta", "org.hebsync"]);
     assert.equal((await (await post("/api/link/finish", { session: "forged", torbox: "GOODKEY0123456789abcdef" })).json()).status, "error");
     assert.equal((await (await post("/api/link/poll", { session: d.session })).json()).status, "error", "a key session can't be replayed as a link session");
+  });
+});
+
+test("personal subtitle list finds the exact cached TorBox file by size among same-name releases; no match falls back to /fix", async () => {
+  const engA = englishCues(400, 1), engB = englishCues(400, 5), fileA = buildMkv({ cues: engA }), fileB = buildMkv({ cues: engB, filler: 230 * 1024 }), srt = hebrewSrt(engA, [4550, 2550, 550], [130, 270]);
+  const cached = (h, i) => ({ ...streamFor(h, i, "Same.mkv"), name: "[TB+] Torrentio\n4k" }), uncached = { ...streamFor("c".repeat(40), 3, "Same.mkv"), name: "[TB download] Torrentio\n4k" };
+  const { app, net } = releaseApp({ files: { [`${hashA}-3`]: fileA, [`${hashB}-3`]: fileB }, streams: [cached(hashB, 3), uncached, cached(hashA, 3)], subs: { 42: srt } });
+  await withServer(app, async base => {
+    const list = async size => (await (await fetch(`${base}/u/${USER()}/subtitles/series/tt11218290:2:4/filename=Same.mkv&videoSize=${size}.json`)).json()).subtitles;
+    const [sub] = await list(fileA.length);
+    assert.match(sub.url, /^https:\/\/hebsync\.example\/ru\/[\w-]+\/wizdom\/42\.srt$/); assert.doesNotMatch(sub.name, /unsynced/);
+    const res = await fetch(`${base}${localPath(sub.url)}`);
+    assert.equal(res.headers.get("x-hebsync-method"), "index");
+    const starts = engA.map(c => c.start), out = parseSrt(await res.text()); let close = 0; for (const c of out) if (starts.some(s => Math.abs(s - c.start) < 120)) close++;
+    assert.ok(close / out.length > 0.95, "retimed against file A, not same-name file B");
+    assert.ok(!net.calls.paths.some(p => p.includes("c".repeat(40))), "uncached [TB download] stream never probed");
+    const [miss] = await list(12345), redirect = await fetch(`${base}${localPath(miss.url)}`, { redirect: "manual" });
+    assert.equal(redirect.status, 302); assert.match(redirect.headers.get("location"), /\/fix\/0000000000000000\/12345\/wizdom\/42\.srt\?imdbId=tt11218290&season=2&episode=4&filename=Same\.mkv$/);
   });
 });

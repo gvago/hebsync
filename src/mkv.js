@@ -115,8 +115,9 @@ export async function readMkvIndex(reader) {
 
 // OpenSubtitles hash of the exact file (size + first/last 64 KiB as uint64 LE sums), for the existing file-matched fallback.
 export async function openSubtitlesHash(reader) {
-  const size = reader.size; if (!(size >= HEAD_BYTES)) fail("too_small");
+  const head = await reader.read(0, HEAD_BYTES), size = reader.size; // the first read is what learns the size
+  if (!(size >= HEAD_BYTES)) fail("too_small");
   let sum = BigInt(size); const add = buf => { for (let i = 0; i + 8 <= HEAD_BYTES; i += 8) sum += buf.readBigUInt64LE(i); };
-  add(await reader.read(0, HEAD_BYTES)); add(await reader.read(size - HEAD_BYTES, HEAD_BYTES));
+  add(head); add(await reader.read(size - HEAD_BYTES, HEAD_BYTES));
   return (sum & 0xFFFFFFFFFFFFFFFFn).toString(16).padStart(16, "0");
 }
