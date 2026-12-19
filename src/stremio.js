@@ -28,6 +28,8 @@ export async function linkRead(fetchImpl, code) {
   throw new Error("unexpected stremio link result");
 }
 export async function getAddons(fetchImpl, authKey) { const r = await api(fetchImpl, "addonCollectionGet", { type: "AddonCollectionGet", authKey, update: true }); if (!Array.isArray(r.addons)) throw new Error("stremio addons unavailable"); return r.addons; }
+// Masked e-mail of the approving account, so a wrong-account approval is visible ("gu…@gmail.com").
+export async function accountHint(fetchImpl, authKey) { try { const u = await api(fetchImpl, "getUser", { type: "GetUser", authKey }), m = /^([^@]{1,2})[^@]*@(.+)$/.exec(u?.email || ""); return m ? `${m[1]}…@${m[2]}` : null; } catch { return null; } }
 export function findTorrentioTorbox(addons) { for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; } return null; }
 // Puts the personal descriptor where HebSync already sits (replacing plain or older personal installs), else appends it. Everything else is sent back unchanged.
 export async function installPersonal(fetchImpl, authKey, addons, descriptor) {

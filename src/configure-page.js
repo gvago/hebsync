@@ -58,7 +58,7 @@ a{color:var(--accent2)}
 
   <section class="card hidden" id="step-code">
     <h2>Approve on Stremio</h2>
-    <p>Open this link on any device where you're signed in to Stremio — your phone works — and approve.</p>
+    <p>Open this link on any device signed in to <b>the Stremio account you watch on</b> — the one on your TV — and approve. HebSync is added to whichever account approves.</p>
     <div class="code" id="code"></div>
     <img class="qr" id="qr" alt="QR code for the Stremio approval link">
     <a class="btn" id="link" target="_blank" rel="noopener">Open link.stremio.com</a>
@@ -77,6 +77,7 @@ a{color:var(--accent2)}
   <section class="card hidden done" id="step-done">
     <div class="check">✓</div>
     <h2 id="done-title">HebSync is in your Stremio</h2>
+    <p id="done-account" class="hidden"></p>
     <p id="done-text">Restart Stremio, or reopen Addons, to see it. Pick a stream marked HebSync and the Hebrew subtitle is already synced to that file.</p>
   </section>
 
@@ -107,7 +108,7 @@ function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== 
 function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("hidden", !text); }
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
-function installed(d){ $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; show("step-done"); }
+function installed(d){ $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
 async function poll(started){
   if (Date.now() - started > 9 * 60 * 1000) return fail("The approval code expired. Start again.");

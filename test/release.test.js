@@ -199,6 +199,7 @@ function fakeStremio({ addons, approveAfter = 1, torboxKeys = [] }) {
     if (u.hostname === "api.strem.io") {
       if (body.authKey !== "AUTHKEY+abc/def1234=") return j({ error: { message: "auth" } });
       if (u.pathname.endsWith("addonCollectionGet")) return j({ result: { addons: state.addons } });
+      if (u.pathname.endsWith("getUser")) return j({ result: { email: "ortal.example@gmail.com" } });
       if (u.pathname.endsWith("addonCollectionSet")) { state.sets.push(body.addons); state.addons = body.addons; return j({ result: { success: true } }); }
     }
     if (u.hostname === "api.torbox.app") return j({ success: torboxKeys.includes((opts.headers?.Authorization || "").replace("Bearer ", "")) });
@@ -219,7 +220,7 @@ test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync
   await withServer(app, async base => {
     const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await connect(base, post);
-    assert.deepEqual(d, { status: "installed", replaced: true });
+    assert.deepEqual(d, { status: "installed", replaced: true, account: "or…@gmail.com" });
     const after = fake.state.sets[0];
     assert.deepEqual(after.map(a => a.manifest.id), ["cinemeta", "org.hebsync", "com.stremio.torrentio.addon", "org.hebsync.release"]);
     assert.match(after[1].transportUrl, /^https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json$/); assert.deepEqual(after[1].manifest.resources, ["subtitles", "stream"]);
@@ -235,7 +236,7 @@ test("connect without a Torrentio TorBox addon asks for a TorBox key, checks it 
     assert.equal(d.status, "need_key"); assert.ok(!d.session.includes("AUTHKEY") && !Buffer.from(d.session, "base64url").toString("latin1").includes("AUTHKEY"));
     assert.equal((await (await post("/api/link/finish", { session: d.session, torbox: "BADKEY0123456789abcdefg" })).json()).status, "bad_key");
     assert.equal(fake.state.sets.length, 0);
-    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "GOODKEY0123456789abcdef" })).json(), { status: "installed", replaced: false });
+    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "GOODKEY0123456789abcdef" })).json(), { status: "installed", replaced: false, account: "or…@gmail.com" });
     assert.deepEqual(fake.state.sets[0].map(a => a.manifest.id), ["cinemeta", "org.hebsync"]);
     assert.equal((await (await post("/api/link/finish", { session: "forged", torbox: "GOODKEY0123456789abcdef" })).json()).status, "error");
     assert.equal((await (await post("/api/link/poll", { session: d.session })).json()).status, "error", "a key session can't be replayed as a link session");
