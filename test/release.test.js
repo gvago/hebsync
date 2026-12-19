@@ -285,3 +285,20 @@ test("connect takes a Real-Debrid key, validated with Real-Debrid, and the match
     assert.equal((await fetch(`${base}${localPath(sub.url)}`)).headers.get("x-hebsync-method"), "index");
   });
 });
+
+// ---- reference path (no debrid): per-cut retiming only against a hash-matched English reference ----
+test("hash-matched English reference gets per-cut retiming on /fix; a non-hash reference keeps the single-offset behaviour", async () => {
+  const eng = englishCues(400, 1), english = hebrewSrt(eng, [0], [], 3), hebrew = hebrewSrt(eng, [4550, 2550, 550], [130, 270]);
+  const app = hashMatch => createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false", RATE_BURST: "100" }, providers: { wizdom: { download: async () => hebrew }, opensubtitles: { search: async () => [], reference: async () => ({ id: "ref", hashMatch }), download: async () => english } } });
+  const starts = eng.map(c => c.start), closeShare = text => { const out = parseSrt(text); let n = 0; for (const c of out) if (starts.some(s => Math.abs(s - c.start) < 200)) n++; return n / out.length; };
+  await withServer(app(true), async base => {
+    const res = await fetch(`${base}/fix/0123456789abcdef/5542920264/wizdom/42.srt?imdbId=tt11218290&season=2&episode=4&filename=Same.mkv`), text = await res.text();
+    assert.equal(res.headers.get("x-hebsync-method"), "reference_piecewise");
+    assert.equal(parseSrt(text).length, parseSrt(hebrew).length);
+    assert.ok(closeShare(text) > 0.95, `share ${closeShare(text)}`);
+  });
+  await withServer(app(false), async base => {
+    const res = await fetch(`${base}/fix/0123456789abcdef/5542920264/wizdom/42.srt?imdbId=tt11218290&season=2&episode=4&filename=Same.mkv`);
+    assert.notEqual(res.headers.get("x-hebsync-method"), "reference_piecewise", "a reference not tied to this file is never fitted per cut");
+  });
+});

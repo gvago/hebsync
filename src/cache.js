@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile, readdir, utimes } from "node:fs/promises";
 import { join } from "node:path";
-export const ALGO_VERSION="a6";
+export const ALGO_VERSION="a7";
 export function cacheKey(parts){return createHash("sha256").update([ALGO_VERSION,...parts].join("|")).digest("hex");} // B1: raw public params never become paths.
 export async function deduplicate(map,key,work){if(map.has(key))return map.get(key);const pending=Promise.resolve().then(work);map.set(key,pending);try{return await pending;}finally{map.delete(key);}} // A2: failures and timeouts cannot poison the map.
 export class TtlCache{constructor(){this.map=new Map();}get(key){const item=this.map.get(key);if(!item)return undefined;if(item.expires<=Date.now()){this.map.delete(key);return undefined;}return item.value;}set(key,value,ttlMs){this.map.set(key,{value,expires:Date.now()+ttlMs});return value;}}

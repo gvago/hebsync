@@ -61,7 +61,7 @@ HebSync sends an identifying User-Agent. Operators must obtain their own OpenSub
 ## Known v1 limitations
 
 - A selected subtitle is aligned only against its own request. Failed gates return that same subtitle unmodified and mark the response filename with `[unsynced]`.
-- Piecewise alignment for mid-file cut changes is only on the release-bound path, and only for MKV files whose English text track is in `Cues`.
+- Piecewise alignment for mid-file cut changes runs on the release-bound path (MKV files whose English text track is in `Cues`), and on the regular path only when OpenSubtitles matched the English reference to the exact file by hash.
 - No translation or subtitle generation.
 - Hebrew is the only target language and is a single code constant.
 - Ktuvit authentication and downloads are not implemented.
