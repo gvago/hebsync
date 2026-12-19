@@ -20,10 +20,12 @@ export async function linkCreate(fetchImpl) {
   const r = out?.result; if (!r?.success || !/^[A-Z0-9]{4,8}$/.test(r.code)) throw new Error("stremio link unavailable");
   return { code: r.code, link: `https://link.stremio.com/${r.code}`, qrcode: `https://link.stremio.com/qr?data=${encodeURIComponent(`https://link.stremio.com/${r.code}`)}` };
 }
-// Pending codes answer with an error until approved; only an authKey counts as success.
+// Pending codes answer with an error until approved. Auth keys are base64 (may contain + / =); any other result is a hard failure, never "still pending".
 export async function linkRead(fetchImpl, code) {
   const out = await getJson(fetchImpl, `${LINK}/read?type=Read&code=${encodeURIComponent(code)}`);
-  const key = out?.result?.authKey; return typeof key === "string" && /^[\w-]{10,200}$/.test(key) ? key : null;
+  if (!out?.result) return null;
+  const key = out.result.authKey; if (typeof key === "string" && /^[A-Za-z0-9+/=_-]{10,200}$/.test(key)) return key;
+  throw new Error("unexpected stremio link result");
 }
 export async function getAddons(fetchImpl, authKey) { const r = await api(fetchImpl, "addonCollectionGet", { type: "AddonCollectionGet", authKey, update: true }); if (!Array.isArray(r.addons)) throw new Error("stremio addons unavailable"); return r.addons; }
 export function findTorrentioTorbox(addons) { for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; } return null; }

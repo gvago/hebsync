@@ -195,9 +195,9 @@ function fakeStremio({ addons, approveAfter = 1, torboxKeys = [] }) {
   const fetchImpl = async (url, opts = {}) => {
     const u = new URL(url), body = opts.body ? JSON.parse(opts.body) : null, j = v => new Response(JSON.stringify(v));
     if (u.hostname === "link.stremio.com" && u.pathname.endsWith("/create")) return j({ result: { success: true, code: "AB12", link: "https://link.stremio.com/AB12" } });
-    if (u.hostname === "link.stremio.com" && u.pathname.endsWith("/read")) return ++state.reads > approveAfter ? j({ result: { authKey: "AUTHKEY_abcdef123456" } }) : j({ error: { code: 101, message: "Invalid or expired token" } });
+    if (u.hostname === "link.stremio.com" && u.pathname.endsWith("/read")) return ++state.reads > approveAfter ? j({ result: { authKey: "AUTHKEY+abc/def1234=" } }) : j({ error: { code: 101, message: "Invalid or expired token" } });
     if (u.hostname === "api.strem.io") {
-      if (body.authKey !== "AUTHKEY_abcdef123456") return j({ error: { message: "auth" } });
+      if (body.authKey !== "AUTHKEY+abc/def1234=") return j({ error: { message: "auth" } });
       if (u.pathname.endsWith("addonCollectionGet")) return j({ result: { addons: state.addons } });
       if (u.pathname.endsWith("addonCollectionSet")) { state.sets.push(body.addons); state.addons = body.addons; return j({ result: { success: true } }); }
     }
