@@ -125,13 +125,17 @@ const localPath = url => url.replace("https://hebsync.example", "");
 test("configure issues a personal install link; only valid configs list file-identified streams with bound subtitles", async () => {
   const { app } = releaseApp({ files: {}, streams: [streamFor(hashA, 3, "Same.mkv"), { name: "p2p", infoHash: hashB }], subs: { 42: "" } });
   await withServer(app, async base => {
-    assert.equal((await (await fetch(`${base}/release/manifest.json`)).json()).behaviorHints.configurationRequired, true);
-    const bad = await fetch(`${base}/release/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://evil.example/torbox=SECRETKEY0123456789abcdef" }) });
+    const plain = await (await fetch(`${base}/manifest.json`)).json();
+    assert.equal(plain.behaviorHints.configurable, true); assert.deepEqual(plain.resources, ["subtitles"]);
+    assert.equal((await fetch(`${base}/configure`)).status, 200);
+    const bad = await fetch(`${base}/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://evil.example/torbox=SECRETKEY0123456789abcdef" }) });
     assert.equal(bad.status, 400);
     const page = await (await fetch(`${base}/release/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef/manifest.json" }) })).text();
     const install = page.match(/value="(https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json)"/)[1];
     assert.ok(!page.includes("SECRETKEY"), "configure response never echoes the key");
-    assert.equal((await fetch(`${base}${localPath(install)}`)).status, 200);
+    const personal = await (await fetch(`${base}${localPath(install)}`)).json();
+    assert.equal(personal.id, plain.id, "same id, so installing replaces plain HebSync"); assert.deepEqual(personal.resources, ["subtitles", "stream"]);
+    assert.ok(Array.isArray((await (await fetch(`${base}${localPath(install).replace("manifest.json", "subtitles/series/tt11218290:2:4/filename=Same.mkv.json")}`)).json()).subtitles));
     assert.equal((await fetch(`${base}/u/${"x".repeat(60)}/manifest.json`)).status, 404);
     assert.equal((await fetch(`${base}/u/${"x".repeat(60)}/stream/series/tt11218290:2:4.json`)).status, 404);
     const { streams } = await (await fetch(`${base}${localPath(install).replace("manifest.json", "stream/series/tt11218290:2:4.json")}`)).json();
