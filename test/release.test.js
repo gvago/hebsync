@@ -302,3 +302,17 @@ test("hash-matched English reference gets per-cut retiming on /fix; a non-hash r
     assert.notEqual(res.headers.get("x-hebsync-method"), "reference_piecewise", "a reference not tied to this file is never fitted per cut");
   });
 });
+
+test("a subtitle URL from the hint-less first list uses the size/hash Stremio sends in its second list request", async () => {
+  const engA = englishCues(400, 1), fileA = buildMkv({ cues: engA }), fileB = buildMkv({ cues: englishCues(400, 5), filler: 230 * 1024 });
+  const cached = h => ({ ...streamFor(h, 3, "Same.mkv"), name: "[TB+] Torrentio\n4k" });
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: fileA, [`${hashB}-3`]: fileB }, streams: [cached(hashB), cached(hashA)], subs: { 42: hebrewSrt(engA, [4550, 2550, 550], [130, 270]) }, env: { HINT_WAIT_MS: "1500" } });
+  await withServer(app, async base => {
+    const list = async extra => (await (await fetch(`${base}/u/${USER()}/subtitles/series/tt11218290:2:4/${extra}.json`)).json()).subtitles;
+    const [first] = await list("filename=Same.mkv");            // what the client keeps
+    const pending = fetch(`${base}${localPath(first.url)}`);       // fetched before the second list arrives
+    await new Promise(r => setTimeout(r, 300));
+    await list(`filename=Same.mkv&videoSize=${fileA.length}&videoHash=0123456789abcdef`);
+    assert.equal((await pending).headers.get("x-hebsync-method"), "index", "waited for the hints and matched file A");
+  });
+});
