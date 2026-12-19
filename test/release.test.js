@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readMkvIndex } from "../src/mkv.js";
 import { createRangeReader } from "../src/range.js";
-import { releaseConfig, signRef, verifyRef } from "../src/release.js";
+import { normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
 import { createApp } from "../src/app.js";
 import { parseSrt } from "../src/srt.js";
 
@@ -30,8 +30,8 @@ function fakeNet({ files = {}, streams = [], ignoreRange = false, redirectTo, de
   const fetchImpl = async (url, opts = {}) => {
     if (delayMs) await new Promise((r, j) => { const t = setTimeout(r, delayMs); opts.signal?.addEventListener("abort", () => { clearTimeout(t); j(new Error("aborted")); }); });
     const u = new URL(url);
-    if (u.hostname === "torrentio.example" && u.pathname.includes("/stream/")) { calls.torrentio++; return new Response(JSON.stringify({ streams })); }
-    if (u.hostname === "torrentio.example" && u.pathname.includes("/resolve/")) { const m = u.pathname.match(/\/([0-9a-f]{40})\/null\/(\d+)\//); return new Response(null, { status: 302, headers: { location: redirectTo || `https://cdn.tb.example/dl/${m[1]}-${m[2]}` } }); }
+    if (u.hostname === "torrentio.strem.fun" && u.pathname.includes("/stream/")) { calls.torrentio++; return new Response(JSON.stringify({ streams })); }
+    if (u.hostname === "torrentio.strem.fun" && u.pathname.includes("/resolve/")) { const m = u.pathname.match(/\/([0-9a-f]{40})\/null\/(\d+)\//); return new Response(null, { status: 302, headers: { location: redirectTo || `https://cdn.tb.example/dl/${m[1]}-${m[2]}` } }); }
     if (u.hostname.endsWith("tb.example") || u.hostname === "evil.example") {
       calls.cdn++; const file = files[u.pathname.split("/").pop()]; if (!file) return new Response("nf", { status: 404 });
       if (ignoreRange) return new Response(file, { status: 200 });
@@ -42,8 +42,9 @@ function fakeNet({ files = {}, streams = [], ignoreRange = false, redirectTo, de
   };
   return { fetchImpl, calls };
 }
-const HOSTS = ["torrentio.example", "tb.example"];
-const reader = (net, key, o = {}) => { const [c, i] = key.split("-"); return createRangeReader(`https://torrentio.example/resolve/torbox/KEY/${c.repeat(40)}/null/${i}/x.mkv`, { allowHosts: HOSTS, fetchImpl: net.fetchImpl, ...o }); };
+const HOSTS = ["torrentio.strem.fun", "tb.example"];
+const USER = () => seal(releaseConfig({ RELEASE_SYNC_SECRET: "k".repeat(32) }), { v: 1, t: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef" });
+const reader = (net, key, o = {}) => { const [c, i] = key.split("-"); return createRangeReader(`https://torrentio.strem.fun/resolve/torbox/KEY/${c.repeat(40)}/null/${i}/x.mkv`, { allowHosts: HOSTS, fetchImpl: net.fetchImpl, ...o }); };
 
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; }; }
 function englishCues(count, seed = 1) { const r = rng(seed), out = []; let t = 1500; for (let i = 0; i < count; i++) { const dur = 900 + r() * 3000; out.push({ start: Math.round(t), end: Math.round(t + dur) }); t += dur + 300 + r() * 4500; } return out; }
@@ -83,46 +84,62 @@ test("range reader refuses ignored ranges, unsafe redirects, bad URLs and slow s
   await assert.rejects(reader(fakeNet({ files: { [`${hashA}-3`]: file }, redirectTo: "https://evil.example/x" }), "a-3").read(0, 1024), e => e.reason === "unsafe_redirect");
   await assert.rejects(reader(fakeNet({ redirectTo: "http://cdn.tb.example/x" }), "a-3").read(0, 1024), e => e.reason === "unsafe_redirect");
   assert.throws(() => createRangeReader("https://evil.example/x", { allowHosts: HOSTS }), e => e.reason === "unsafe_url");
-  assert.throws(() => createRangeReader("https://torrentio.example.evil.com/x", { allowHosts: HOSTS }), e => e.reason === "unsafe_url");
+  assert.throws(() => createRangeReader("https://torrentio.strem.fun.evil.com/x", { allowHosts: HOSTS }), e => e.reason === "unsafe_url");
   await assert.rejects(reader(fakeNet({ files: { [`${hashA}-3`]: file }, delayMs: 200 }), "a-3", { deadlineMs: 30 }).read(0, 1024), e => e.reason === "deadline");
   await assert.rejects(reader(fakeNet({ files: { [`${hashA}-3`]: file } }), "a-3", { maxBytes: 1000 }).read(0, 4096), e => e.reason === "byte_budget");
 });
-test("file references are signed and bound to infoHash, file index and episode", () => {
-  const config = releaseConfig({ RELEASE_SYNC_TOKEN: "t".repeat(32), TORRENTIO_URL: "https://torrentio.example/torbox=KEY" }), ref = signRef(config, { h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
-  assert.deepEqual(verifyRef(config, ref), { h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
-  const [payload, sig] = ref.split("."), forged = Buffer.from(JSON.stringify({ v: 1, h: hashB, i: 3, t: "series", id: "tt11218290:2:4" })).toString("base64url");
-  assert.equal(verifyRef(config, `${forged}.${sig}`), null);
-  assert.equal(verifyRef(releaseConfig({ RELEASE_SYNC_TOKEN: "u".repeat(32), TORRENTIO_URL: "https://torrentio.example/x" }), ref), null);
-  assert.equal(verifyRef(releaseConfig({}), ref), null, "disabled without configuration");
-  assert.ok(!ref.includes("KEY") && !Buffer.from(payload, "base64url").toString().includes("KEY"));
+const TB = "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef";
+test("only Torrentio TorBox configs or bare TorBox keys are accepted", () => {
+  assert.equal(normalizeTorrentio(`${TB}/manifest.json`), TB);
+  assert.equal(normalizeTorrentio("stremio://torrentio.strem.fun/sort=qualitysize|torbox=SECRETKEY0123456789abcdef/manifest.json"), "https://torrentio.strem.fun/sort=qualitysize|torbox=SECRETKEY0123456789abcdef");
+  assert.equal(normalizeTorrentio("SECRETKEY0123456789abcdef"), TB);
+  for (const bad of ["https://evil.example/torbox=SECRETKEY0123456789abcdef", "http://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", "https://torrentio.strem.fun/realdebrid=SECRETKEY0123456789abcdef", "https://u:p@torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef?x=1", "https://torrentio.strem.fun/a/b/torbox=SECRETKEY0123456789abcdef", "short"]) assert.equal(normalizeTorrentio(bad), null, bad);
+});
+test("user configs and file references are encrypted, authenticated and bound to infoHash, file index and episode", () => {
+  const config = releaseConfig({ RELEASE_SYNC_SECRET: "s".repeat(32) }), ref = signRef(config, { torrentio: TB, h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
+  assert.deepEqual(verifyRef(config, ref), { torrentio: TB, h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
+  assert.ok(!Buffer.from(ref, "base64url").toString("latin1").includes("SECRETKEY"), "key is not readable in the URL");
+  const tampered = Buffer.from(ref, "base64url"); tampered[20] ^= 1;
+  assert.equal(verifyRef(config, tampered.toString("base64url")), null);
+  assert.equal(verifyRef(releaseConfig({ RELEASE_SYNC_SECRET: "u".repeat(32) }), ref), null);
+  assert.equal(verifyRef(releaseConfig({}), ref), null, "disabled without a secret");
+  assert.equal(userConfig(config, ref), null, "a file reference is not a user config");
+  assert.equal(userConfig(config, seal(config, { v: 1, t: "https://evil.example/torbox=SECRETKEY0123456789abcdef" })), null, "sealed configs are revalidated");
+  assert.deepEqual(userConfig(config, seal(config, { v: 1, t: TB })), { torrentio: TB });
 });
 
 // ---- end to end through the app ----
-const TOKEN = "k".repeat(32);
+const SECRET = "k".repeat(32);
 class MemoryCache { constructor() { this.map = new Map(); } async get(k) { return this.map.get(k) ?? null; } async set(k, v) { this.map.set(k, v); } }
 async function withServer(app, fn) { const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r)); try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { await new Promise(r => server.close(r)); } }
-const streamFor = (h, i, filename) => ({ name: "Torrentio\n4k", title: filename, url: `https://torrentio.example/resolve/torbox/SECRETKEY/${h}/null/${i}/${filename}`, behaviorHints: { bingeGroup: `torrentio|${h}`, filename } });
+const streamFor = (h, i, filename) => ({ name: "Torrentio\n4k", title: filename, url: `https://torrentio.strem.fun/resolve/torbox/SECRETKEY0123456789abcdef/${h}/null/${i}/${filename}`, behaviorHints: { bingeGroup: `torrentio|${h}`, filename } });
 function releaseApp({ files, streams, subs, reference = null, env = {}, net: netOpts = {} }) {
   const net = fakeNet({ files, streams, ...netOpts }), refCalls = [];
   const realFetch = globalThis.fetch, appFetch = (url, opts) => new URL(url).hostname === "127.0.0.1" ? realFetch(url, opts) : net.fetchImpl(url, opts);
-  const app = createApp({ cache: new MemoryCache(), fetch: appFetch, env: { RELEASE_SYNC_TOKEN: TOKEN, TORRENTIO_URL: "https://torrentio.example/torbox=SECRETKEY", RELEASE_SYNC_HOSTS: "tb.example", PUBLIC_BASE_URL: "https://hebsync.example", AI_VERIFY: "false", RATE_BURST: "100", ...env },
+  const app = createApp({ cache: new MemoryCache(), fetch: appFetch, env: { RELEASE_SYNC_SECRET: SECRET, RELEASE_SYNC_HOSTS: "tb.example", PUBLIC_BASE_URL: "https://hebsync.example", AI_VERIFY: "false", RATE_BURST: "100", ...env },
     providers: { wizdom: { search: async () => Object.keys(subs).map(id => ({ id, release: "Sweetpea S02E04 NOW WEB-DL", provider: "wizdom" })), download: async id => subs[id] }, opensubtitles: { search: async () => [], reference: async ctx => { refCalls.push(ctx); return reference; }, download: async () => "" } } });
   return { app, net, refCalls };
 }
 const localPath = url => url.replace("https://hebsync.example", "");
 
-test("stream source is hidden without the token and relists only file-identified streams with bound subtitles", async () => {
+test("configure issues a personal install link; only valid configs list file-identified streams with bound subtitles", async () => {
   const { app } = releaseApp({ files: {}, streams: [streamFor(hashA, 3, "Same.mkv"), { name: "p2p", infoHash: hashB }], subs: { 42: "" } });
   await withServer(app, async base => {
-    assert.equal((await fetch(`${base}/${"x".repeat(32)}/manifest.json`)).status, 404);
-    assert.equal((await fetch(`${base}/${"x".repeat(32)}/stream/series/tt11218290:2:4.json`)).status, 404);
-    assert.deepEqual((await (await fetch(`${base}/${TOKEN}/manifest.json`)).json()).resources, ["stream"]);
-    const { streams } = await (await fetch(`${base}/${TOKEN}/stream/series/tt11218290:2:4.json`)).json();
+    assert.equal((await (await fetch(`${base}/release/manifest.json`)).json()).behaviorHints.configurationRequired, true);
+    const bad = await fetch(`${base}/release/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://evil.example/torbox=SECRETKEY0123456789abcdef" }) });
+    assert.equal(bad.status, 400);
+    const page = await (await fetch(`${base}/release/configure`, { method: "POST", body: new URLSearchParams({ torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef/manifest.json" }) })).text();
+    const install = page.match(/value="(https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json)"/)[1];
+    assert.ok(!page.includes("SECRETKEY"), "configure response never echoes the key");
+    assert.equal((await fetch(`${base}${localPath(install)}`)).status, 200);
+    assert.equal((await fetch(`${base}/u/${"x".repeat(60)}/manifest.json`)).status, 404);
+    assert.equal((await fetch(`${base}/u/${"x".repeat(60)}/stream/series/tt11218290:2:4.json`)).status, 404);
+    const { streams } = await (await fetch(`${base}${localPath(install).replace("manifest.json", "stream/series/tt11218290:2:4.json")}`)).json();
     assert.equal(streams.length, 1);
     assert.equal(streams[0].url, streamFor(hashA, 3, "Same.mkv").url, "playback source untouched");
-    assert.match(streams[0].subtitles[0].url, /^https:\/\/hebsync\.example\/rs\/[\w-]+\.[\w-]+\/wizdom\/42\.srt$/);
+    assert.match(streams[0].subtitles[0].url, /^https:\/\/hebsync\.example\/rs\/[\w-]+\/wizdom\/42\.srt$/);
     assert.ok(!streams[0].subtitles[0].url.includes("SECRETKEY"));
-    assert.equal((await fetch(`${base}/rs/forged.sig/wizdom/42.srt`)).status, 400);
+    assert.equal((await fetch(`${base}/rs/forged/wizdom/42.srt`)).status, 400);
   });
 });
 
@@ -130,7 +147,7 @@ test("retimes against the exact file's index, caches, and never shares results a
   const engA = englishCues(400, 1), engB = englishCues(400, 5), srt = hebrewSrt(engA, [4550, 2550, 550], [130, 270]);
   const { app, net } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: engA }), [`${hashB}-3`]: buildMkv({ cues: engB }) }, streams: [streamFor(hashA, 3, "Same.mkv"), streamFor(hashB, 3, "Same.mkv")], subs: { 42: srt } });
   await withServer(app, async base => {
-    const { streams } = await (await fetch(`${base}/${TOKEN}/stream/series/tt11218290:2:4.json`)).json();
+    const { streams } = await (await fetch(`${base}/u/${USER()}/stream/series/tt11218290:2:4.json`)).json();
     const first = await fetch(`${base}${localPath(streams[0].subtitles[0].url)}`), text = await first.text();
     assert.equal(first.headers.get("x-hebsync-method"), "index", text.slice(0, 200));
     const out = parseSrt(text), input = parseSrt(srt);
@@ -149,7 +166,7 @@ test("retimes against the exact file's index, caches, and never shares results a
 test("missing index falls back to the existing reference path keyed by this file's hash", async () => {
   const { app, refCalls } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: englishCues(80), withCues: false }) }, streams: [streamFor(hashA, 3, "Same.mkv")], subs: { 42: hebrewSrt(englishCues(80), [0], []) } });
   await withServer(app, async base => {
-    const { streams } = await (await fetch(`${base}/${TOKEN}/stream/series/tt11218290:2:4.json`)).json();
+    const { streams } = await (await fetch(`${base}/u/${USER()}/stream/series/tt11218290:2:4.json`)).json();
     const res = await fetch(`${base}${localPath(streams[0].subtitles[0].url)}`), text = await res.text();
     assert.equal(res.headers.get("x-hebsync-method"), "fallback");
     assert.match(text, /HebSync: לא סונכרן/);
@@ -160,7 +177,7 @@ test("missing index falls back to the existing reference path keyed by this file
 
 test("slow file reads time out to the unmodified subtitle", async () => {
   const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: englishCues(80) }) }, streams: [streamFor(hashA, 3, "Same.mkv")], subs: { 42: hebrewSrt(englishCues(80), [0], []) }, env: { SERVE_TIMEOUT_MS: "150" }, net: { delayMs: 400 } });
-  const ref = signRef(releaseConfig({ RELEASE_SYNC_TOKEN: TOKEN, TORRENTIO_URL: "https://torrentio.example/torbox=SECRETKEY" }), { h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
+  const ref = signRef(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
   await withServer(app, async base => {
     const res = await fetch(`${base}/rs/${ref}/wizdom/42.srt`);
     assert.equal(res.headers.get("x-hebsync-method"), "timeout"); assert.match(await res.text(), /HebSync: לא סונכרן/);

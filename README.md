@@ -37,13 +37,14 @@ OpenSubtitles degrades to no results when no API key is configured. Wizdom error
 - `RATE_BURST`, `RATE_PER_MINUTE`: per-IP token bucket settings
 - `KTUVIT_ENABLED`: exposes the current no-result stub when `true`
 
-### Release-bound sync (opt-in)
+### Release-bound sync (any user, their own TorBox)
 
-Stremio subtitle requests carry no playback URL, so exact-file sync runs through a second, token-protected stream addon. It relists your Torrentio TorBox streams with HebSync subtitles attached to each stream. Each subtitle URL carries an HMAC-signed reference to that stream's `infoHash` + `fileIdx`. On fetch, HebSync re-resolves the stream server-side and reads only the Matroska `SeekHead`/`Info`/`Tracks`/`Cues` with bounded range requests. It then retimes the Hebrew cues piecewise against the English text track's cue onsets. Weak evidence falls back to the OpenSubtitles reference path, matched by this file's hash, then to the unmodified subtitle.
+Stremio subtitle requests carry no playback URL, so exact-file sync runs through a second stream addon, "HebSync Torrentio". Users open `https://your-host/release/configure` (or install `https://your-host/release/manifest.json`, which sends them there). There they paste their Torrentio TorBox URL or TorBox API key and get a personal install link. That config is AES-GCM encrypted inside the install URL and inside every subtitle URL. The server stores no user keys, and only ever contacts `torrentio.strem.fun` plus the allowed TorBox hosts.
 
-- `RELEASE_SYNC_TOKEN`: 24+ character secret; install `https://your-host/<token>/manifest.json`. Disabled when unset.
-- `TORRENTIO_URL`: your configured Torrentio URL (contains the TorBox key; server-side only).
-- `RELEASE_SYNC_HOSTS`: comma-separated host suffixes allowed after the Torrentio redirect, e.g. `torbox.app,tb-cdn.st`.
+The addon relists the user's Torrentio TorBox streams with HebSync subtitles bound to each stream's `infoHash` + `fileIdx`. On fetch, HebSync re-resolves that stream with the user's own config. It reads only the Matroska `SeekHead`/`Info`/`Tracks`/`Cues` with bounded range requests and retimes the Hebrew cues piecewise against the English text track's cue onsets. Weak evidence falls back to the OpenSubtitles reference path, matched by this file's hash, then to the unmodified subtitle. File indexes and retimed output are shared across users, keyed by `infoHash` + `fileIdx`.
+
+- `RELEASE_SYNC_SECRET`: 24+ character server secret; rotating it invalidates every issued install link. Disabled when unset.
+- `RELEASE_SYNC_HOSTS`: host suffixes allowed after the Torrentio redirect, default `torbox.app,tb-cdn.st`.
 - `INDEX_TIMEOUT_MS` (default 4000), `TORRENTIO_TIMEOUT_MS` (default 8000).
 
 ## Tests
