@@ -37,6 +37,15 @@ OpenSubtitles degrades to no results when no API key is configured. Wizdom error
 - `RATE_BURST`, `RATE_PER_MINUTE`: per-IP token bucket settings
 - `KTUVIT_ENABLED`: exposes the current no-result stub when `true`
 
+### Release-bound sync (opt-in)
+
+Stremio subtitle requests carry no playback URL, so exact-file sync runs through a second, token-protected stream addon. It relists your Torrentio TorBox streams with HebSync subtitles attached to each stream. Each subtitle URL carries an HMAC-signed reference to that stream's `infoHash` + `fileIdx`. On fetch, HebSync re-resolves the stream server-side and reads only the Matroska `SeekHead`/`Info`/`Tracks`/`Cues` with bounded range requests. It then retimes the Hebrew cues piecewise against the English text track's cue onsets. Weak evidence falls back to the OpenSubtitles reference path, matched by this file's hash, then to the unmodified subtitle.
+
+- `RELEASE_SYNC_TOKEN`: 24+ character secret; install `https://your-host/<token>/manifest.json`. Disabled when unset.
+- `TORRENTIO_URL`: your configured Torrentio URL (contains the TorBox key; server-side only).
+- `RELEASE_SYNC_HOSTS`: comma-separated host suffixes allowed after the Torrentio redirect, e.g. `torbox.app,tb-cdn.st`.
+- `INDEX_TIMEOUT_MS` (default 4000), `TORRENTIO_TIMEOUT_MS` (default 8000).
+
 ## Tests
 
 ```sh
@@ -51,7 +60,7 @@ HebSync sends an identifying User-Agent. Operators must obtain their own OpenSub
 ## Known v1 limitations
 
 - A selected subtitle is aligned only against its own request. Failed gates return that same subtitle unmodified and mark the response filename with `[unsynced]`.
-- No piecewise alignment for mid-file cut changes.
+- Piecewise alignment for mid-file cut changes is only on the release-bound path, and only for MKV files whose English text track is in `Cues`.
 - No translation or subtitle generation.
 - Hebrew is the only target language and is a single code constant.
 - Ktuvit authentication and downloads are not implemented.
