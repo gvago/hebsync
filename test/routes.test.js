@@ -124,3 +124,14 @@ test("each source's best match gets a list slot before any second-best", async (
   const rows = ["w1", "w2", "w3", "o1", "s1", "w4"].map(id => ({ id, provider: id[0] }));
   assert.deepEqual(diverse(rows, 4).map(x => x.id), ["w1", "o1", "s1", "w2"]);
 });
+
+test("OpenSubtitles entries leave the list once the day's downloads are spent", async () => {
+  let spent = false;
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, providers: { wizdom: { search: async () => [{ id: "1", release: "w" }] }, opensubtitles: { search: async () => [{ id: "2", release: "o" }], exhausted: () => spent } } });
+  await withServer(app, async base => {
+    const ids = async () => (await (await fetch(`${base}/subtitles/movie/tt1/filename=a.mkv.json`)).json()).subtitles.map(x => x.id).sort();
+    assert.deepEqual(await ids(), ["hebsync-opensubtitles-2", "hebsync-wizdom-1"]);
+    spent = true;
+    assert.deepEqual(await ids(), ["hebsync-wizdom-1"]);
+  });
+});
