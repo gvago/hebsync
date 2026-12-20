@@ -1,25 +1,28 @@
 # HebSync
 
-HebSync is a Stremio subtitle addon that lists Hebrew subtitles and retimes the selected subtitle against an OpenSubtitles reference matched to the exact video file.
+<img src="src/logo.png" alt="HebSync logo" width="96" align="right">
 
-## Install in Stremio
+Hebrew subtitles for Stremio, retimed to the exact file you play.
 
-Run HebSync on a publicly reachable HTTPS origin, set `PUBLIC_BASE_URL` to that origin, then open this URL in Stremio:
+Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync collects Hebrew subtitles from Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles catalog and SubDL, and retimes each one to your file:
 
-```text
-https://your-hebsync-host.example/manifest.json
-```
+- **With TorBox or Real-Debrid (via Torrentio):** HebSync reads the English subtitle timing embedded in the exact file you're playing (a few hundred KB of its index, never the video) and retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
+- **Without debrid:** it aligns against an English subtitle for the same title.
 
-For local protocol testing, the manifest is at `http://127.0.0.1:7000/manifest.json`. Stremio playback requires the subtitle URLs to be public HTTPS.
+Every subtitle also gets correct right-to-left punctuation and is cleaned of credit and advert lines. With your own free Gemini API key, HebSync can translate the English subtitle to Hebrew when no Hebrew one exists.
 
-## Local run
+## Use it
+
+Install the hosted instance: open **https://hebsync.vago.co.il/configure**, or add `https://hebsync.vago.co.il/manifest.json` in Stremio. Configure connects your Stremio account and finds your Torrentio TorBox or Real-Debrid setup by itself; your keys live only inside your encrypted personal addon link.
+
+## Self-host
 
 ```sh
 npm install
-PORT=7000 PUBLIC_BASE_URL=http://127.0.0.1:7000 npm start
+PORT=7000 PUBLIC_BASE_URL=https://your-host.example npm start
 ```
 
-OpenSubtitles degrades to no results when no API key is configured. Wizdom errors and timeouts are dropped from the list response. Ktuvit is a disabled stub.
+Stremio needs the subtitle URLs on public HTTPS. The `Dockerfile` builds a small production image. Sources without credentials (OpenSubtitles without an API key, SubDL without a key, Ktuvit without an account) are simply skipped.
 
 ## Configuration
 
@@ -74,3 +77,13 @@ HebSync sends an identifying User-Agent. Operators must obtain their own OpenSub
 - Ktuvit authentication and downloads are not implemented.
 - In-memory rate and AI counters reset on restart and are single-node only.
 - The filesystem cache TTL metadata is process-local. Files survive restart, but their original TTL does not. A production upgrade can store expiry metadata beside each hashed entry.
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). For a subtitle that came out wrong, the issue form asks for the details needed to reproduce it.
+
+## License
+
+HebSync is free software under the [GNU Affero General Public License v3.0](LICENSE). You may use, change and run it, including as a service. If you run a modified version for others over a network, you must offer them its source code under the same license.
+
+The name "HebSync" and its logo are not covered by the license. Forks and hosted copies are welcome under another name.

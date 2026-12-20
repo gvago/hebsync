@@ -7,7 +7,7 @@ Submit at https://stremio-addons.net (sign in with a Stremio account, "Submit ad
 - **Language:** Hebrew
 - **Adult:** no
 - **Fork:** no
-- **Source code:** private (leave empty)
+- **Source code:** https://github.com/gvago/hebsync (AGPL-3.0)
 - **Logo:** served by HebSync at `https://hebsync.vago.co.il/logo.png` and already in the manifest (`src/logo.png`, made with Gemini)
 
 After approval, use "Claim" on the addon page. Put the `stremioAddonsConfig` object it gives you (`issuer` + `signature`) into the manifest in `src/app.js`, redeploy, and finish the claim.

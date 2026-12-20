@@ -1,0 +1,45 @@
+name: Subtitle problem
+description: A subtitle is out of sync, missing, garbled, or displays punctuation on the wrong side
+labels: [subtitle]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Title and episode
+      description: For example "Sweetpea S02E04" or "Inception (2010)". The IMDb link helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What went wrong
+      options:
+        - Out of sync from the start
+        - Drifts or jumps (for example after an ad break)
+        - No Hebrew subtitle listed
+        - Garbled characters
+        - Punctuation on the wrong side
+        - Machine translation problem
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: entry
+    attributes:
+      label: Subtitle entry
+      description: The line you picked in the subtitle list, including its label (✅ / 🔧 / 🤖), source and release name.
+  - type: input
+    id: stream
+    attributes:
+      label: Stream you played
+      description: The stream's name or file name, and whether it came through TorBox, Real-Debrid or neither.
+  - type: input
+    id: device
+    attributes:
+      label: App and device
+      description: For example "Stremio on Google TV" or "Stremio desktop on Windows".
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you saw, roughly where in the video, and a screenshot if it helps. Do not paste your personal addon link (the /u/... URL).
