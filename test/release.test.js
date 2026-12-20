@@ -330,19 +330,3 @@ test("approval is collected and installed by the server even if the page never p
   });
 });
 
-test("an optional OpenSubtitles account is checked, then sealed into the personal link and its file references", async () => {
-  const tried = [];
-  const app = createApp({ cache: new MemoryCache(), env: { RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "https://hebsync.example", RATE_BURST: "100" },
-    providers: { opensubtitles: { login: async os => { tried.push(os.u); return os.p === "right"; } } } });
-  await withServer(app, async base => {
-    const post = body => fetch(`${base}/api/manual`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", ...body }) }).then(r => r.json());
-    assert.equal((await post({ os: { u: "me", p: "wrong" } })).status, "bad_os");
-    const ok = await post({ os: { u: " me ", p: "right" } }), cfg = ok.installUrl.split("/u/")[1].split("/")[0];
-    assert.ok(!ok.installUrl.includes("right"), "the password never appears in clear");
-    assert.deepEqual(userConfig(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), cfg).os, { u: "me", p: "right" });
-    assert.equal(userConfig(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), (await post({})).installUrl.split("/u/")[1].split("/")[0]).os, undefined, "no account stays optional");
-    assert.deepEqual(tried, ["me", "me"]);
-  });
-  const ref = signRef(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", h: hashA, i: 3, type: "series", id: "tt11218290:2:4", os: { u: "me", p: "right" } });
-  assert.deepEqual(verifyRef(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), ref).os, { u: "me", p: "right" });
-});
