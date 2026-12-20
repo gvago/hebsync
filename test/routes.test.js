@@ -82,3 +82,13 @@ test("rate limits trust CF-Connecting-IP only from Cloudflare addresses", async 
     assert.equal(await hit("9.9.9.9", "4.4.4.4"), 429, "a forged header from outside Cloudflare is ignored");
   });
 });
+
+test("the manifest carries a logo the server itself serves", async () => {
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false", PUBLIC_BASE_URL: "https://hs.example" }, providers: {} });
+  await withServer(app, async base => {
+    assert.equal((await (await fetch(`${base}/manifest.json`)).json()).logo, "https://hs.example/logo.png");
+    const logo = await fetch(`${base}/logo.png`);
+    assert.equal(logo.status, 200);
+    assert.equal(logo.headers.get("content-type"), "image/png");
+  });
+});

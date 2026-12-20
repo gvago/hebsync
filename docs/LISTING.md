@@ -1,0 +1,42 @@
+# stremio-addons.net listing
+
+Submit at https://stremio-addons.net (sign in with a Stremio account, "Submit addon").
+
+- **Manifest URL (base only, never a personal `/u/…` link):** `https://hebsync.vago.co.il/manifest.json`
+- **Category:** subtitles
+- **Language:** Hebrew
+- **Adult:** no
+- **Fork:** no
+- **Source code:** private (leave empty)
+- **Logo:** served by HebSync at `https://hebsync.vago.co.il/logo.png` and already in the manifest (`src/logo.png`, made with Gemini)
+
+After approval, use "Claim" on the addon page. Put the `stremioAddonsConfig` object it gives you (`issuer` + `signature`) into the manifest in `src/app.js`, redeploy, and finish the claim.
+
+## Short description
+
+Hebrew subtitles retimed to the exact file you play, including releases cut differently around ad breaks.
+
+## Documentation (paste into the listing)
+
+**HebSync: Hebrew subtitles that actually line up**
+
+Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync fetches Hebrew subtitles (Wizdom, OpenSubtitles) and retimes each one to the file you're actually watching.
+
+**How it syncs**
+- **With TorBox or Real-Debrid (via Torrentio):** HebSync identifies the exact file you're playing and reads its embedded English subtitle timing straight from the file's index. That's only a few hundred KB, never the video. It then retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
+- **Without debrid:** HebSync matches an English reference subtitle to your file by its fingerprint and retimes against it, also per segment when the reference matches your exact file.
+- If the evidence isn't strong enough, you get the subtitle unchanged, with a short "not synced" note at the start. HebSync never guesses.
+
+**Setup**
+1. Install. Subtitles work right away.
+2. For exact-file sync with TorBox / Real-Debrid, tap **Configure** → **Connect Stremio**, and open the link on a device signed in to the Stremio account you watch on. HebSync finds your Torrentio debrid setup and updates itself. No keys to copy.
+3. Restart Stremio.
+
+**Privacy**
+- You approve on Stremio's own site, so HebSync never sees your password.
+- Your debrid key is kept only inside your own encrypted addon link. The server stores no keys.
+- Only TorBox / Real-Debrid files that are already cached are read, and only their index.
+
+**Tips**
+- Pick the HebSync subtitle on a TorBox / Real-Debrid stream marked `[TB+]` or `[RD+]` for the best sync.
+- If a subtitle shows "לא סונכרן" (not synced) at the start, try another HebSync subtitle in the list.
