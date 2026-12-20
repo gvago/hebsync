@@ -118,3 +118,9 @@ test("a hash-matched OpenSubtitles reference still wins, and a failed download f
   await withServer(app, async base => assert.equal((await fetch(`${base}/fix/0123456789abcdef/1000/wizdom/42.srt?imdbId=tt1`)).status, 200));
   assert.deepEqual(used, ["opensubtitles", "subdl"]);
 });
+
+test("each source's best match gets a list slot before any second-best", async () => {
+  const { diverse } = await import("../src/app.js");
+  const rows = ["w1", "w2", "w3", "o1", "s1", "w4"].map(id => ({ id, provider: id[0] }));
+  assert.deepEqual(diverse(rows, 4).map(x => x.id), ["w1", "o1", "s1", "w2"]);
+});
