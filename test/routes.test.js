@@ -62,3 +62,23 @@ test("a timeout marker cannot permanently shadow a later successful alignment", 
     assert.doesNotMatch(await second.text(), /לא סונכרן/);
   });
 });
+
+test("a subtitle is downloaded once and reused across releases", async () => {
+  let downloads = 0;
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, providers: { wizdom: { download: async () => { downloads++; return selectedSrt; } }, opensubtitles: { search: async () => [], reference: async () => null } } });
+  await withServer(app, async base => {
+    for (const hash of ["0123456789abcdef", "fedcba9876543210"]) assert.equal((await fetch(`${base}/fix/${hash}/1000/wizdom/42.srt`)).status, 200);
+  });
+  assert.equal(downloads, 1);
+});
+
+test("rate limits trust CF-Connecting-IP only from Cloudflare addresses", async () => {
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false", RATE_BURST: "1", RATE_PER_MINUTE: "1" }, providers: { wizdom: { download: async () => selectedSrt }, opensubtitles: { search: async () => [], reference: async () => null } } });
+  await withServer(app, async base => {
+    const hit = (via, client) => fetch(`${base}/fix/0123456789abcdef/1000/wizdom/42.srt`, { headers: { "X-Forwarded-For": via, "CF-Connecting-IP": client } }).then(r => r.status);
+    assert.equal(await hit("173.245.48.1", "1.1.1.1"), 200);
+    assert.equal(await hit("173.245.48.1", "2.2.2.2"), 200, "two visitors behind Cloudflare get separate limits");
+    assert.equal(await hit("9.9.9.9", "3.3.3.3"), 200);
+    assert.equal(await hit("9.9.9.9", "4.4.4.4"), 429, "a forged header from outside Cloudflare is ignored");
+  });
+});

@@ -26,6 +26,7 @@ OpenSubtitles degrades to no results when no API key is configured. Wizdom error
 - `PORT`: HTTP port, default 7000
 - `PUBLIC_BASE_URL`: public HTTPS origin used in subtitle URLs
 - `OPENSUBTITLES_API_KEY`: OpenSubtitles REST API v2 key
+- `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` (optional): an OpenSubtitles account. Without one, the key alone allows about 5 downloads a day for the whole server; a free account allows 20 and VIP 1000. Downloads are cached for 30 days, so each subtitle is fetched once.
 - `AI_VERIFY`: `true` enables optional translation verification
 - `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`: OpenAI-compatible verification endpoint
 - `AI_DAILY_CAP`: maximum AI calls per UTC day, default 100
