@@ -26,7 +26,9 @@ OpenSubtitles degrades to no results when no API key is configured. Wizdom error
 - `PORT`: HTTP port, default 7000
 - `PUBLIC_BASE_URL`: public HTTPS origin used in subtitle URLs
 - `OPENSUBTITLES_API_KEY`: OpenSubtitles REST API v2 key
-- `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` (optional): an OpenSubtitles account. Without one, the key alone allows about 5 downloads a day for the whole server; a free account allows 20 and VIP 1000. Downloads are cached for 30 days, so each subtitle is fetched once.
+- `SUBDL_API_KEY` (optional): a free [SubDL](https://subdl.com/panel/api) key. Adds SubDL as a Hebrew source and an English reference source (2,000 searches a day).
+
+Subtitle sources: Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles addon (`opensubtitles-v3.strem.io`, the opensubtitles.org catalog with free downloads) and SubDL. Timing needs an English reference; HebSync takes one matched to the exact file by hash from OpenSubtitles first, then the free sources, and spends OpenSubtitles' download allowance (5 a day per server without a login) only as a last resort. Downloaded files are cached for a year. Users can add their own OpenSubtitles account on the Configure page for their own allowance (20 a day free, 1000 VIP); it is checked once, then kept only inside their encrypted personal link. OpenSubtitles forbids sharing one developer account with every user, so the server has none.
 - `AI_VERIFY`: `true` enables optional translation verification
 - `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`: OpenAI-compatible verification endpoint
 - `AI_DAILY_CAP`: maximum AI calls per UTC day, default 100

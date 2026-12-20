@@ -26,11 +26,12 @@ export function unseal(config, sealed) {
   if (!config.enabled || typeof sealed !== "string" || sealed.length > 2000 || !/^[A-Za-z0-9_-]+$/.test(sealed)) return null;
   try { const b = Buffer.from(sealed, "base64url"); if (b.length < 29) return null; const d = createDecipheriv("aes-256-gcm", config.key, b.subarray(0, 12)); d.setAuthTag(b.subarray(-16)); return JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString()); } catch { return null; }
 }
-export function userConfig(config, cfg) { const v = unseal(config, cfg); return v?.v === 1 && normalizeTorrentio(v.t) === v.t ? { torrentio: v.t } : null; }
-export function signRef(config, { torrentio, h, i, type, id }) { return seal(config, { v: 2, t: torrentio, h: h.toLowerCase(), i, k: type, id }); }
+export function osAccount(o) { return o && typeof o.u === "string" && typeof o.p === "string" && o.u.length > 0 && o.u.length <= 100 && o.p.length > 0 && o.p.length <= 200 ? { u: o.u, p: o.p } : undefined; } // a user's own OpenSubtitles login: their quota, not the server's shared 5 a day
+export function userConfig(config, cfg) { const v = unseal(config, cfg); return v?.v === 1 && normalizeTorrentio(v.t) === v.t ? { torrentio: v.t, ...(osAccount(v.o) ? { os: osAccount(v.o) } : {}) } : null; }
+export function signRef(config, { torrentio, h, i, type, id, os }) { return seal(config, { v: 2, t: torrentio, h: h.toLowerCase(), i, k: type, id, ...(os ? { o: os } : {}) }); }
 export function verifyRef(config, ref) {
   const p = unseal(config, ref);
-  return p?.v === 2 && normalizeTorrentio(p.t) === p.t && /^[0-9a-f]{40}$/.test(p.h) && Number.isInteger(p.i) && p.i >= 0 && /^(movie|series)$/.test(p.k) && ID_RE.test(p.id) ? { torrentio: p.t, h: p.h, i: p.i, type: p.k, id: p.id } : null;
+  return p?.v === 2 && normalizeTorrentio(p.t) === p.t && /^[0-9a-f]{40}$/.test(p.h) && Number.isInteger(p.i) && p.i >= 0 && /^(movie|series)$/.test(p.k) && ID_RE.test(p.id) ? { torrentio: p.t, h: p.h, i: p.i, type: p.k, id: p.id, ...(osAccount(p.o) ? { os: osAccount(p.o) } : {}) } : null;
 }
 export function fileIdentity(stream) { const m = typeof stream?.url === "string" && TORRENTIO_RESOLVE.exec(stream.url); return m ? { h: m[1].toLowerCase(), i: Number(m[2]) } : null; }
 

@@ -12,7 +12,7 @@ export const CONFIGURE_PAGE = `<!DOCTYPE html>
 html,body{margin:0;background:radial-gradient(1200px 600px at 50% -200px,#2b1a4d 0%,var(--bg) 60%) fixed;color:var(--text);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:30rem;margin:0 auto;padding:2.5rem 1.25rem 3rem}
 .brand{display:flex;align-items:center;gap:.75rem;margin-bottom:.25rem}
-.logo{width:2.6rem;height:2.6rem;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:800;font-size:1.3rem;color:#fff;box-shadow:0 8px 24px -8px var(--accent)}
+.logo{width:2.8rem;height:2.8rem;filter:drop-shadow(0 8px 18px rgba(138,92,246,.45))}
 h1{font-size:1.6rem;margin:0;letter-spacing:-.01em}
 .tag{color:var(--muted);margin:.35rem 0 1.75rem}
 .tag span{display:block;direction:rtl;text-align:left;font-size:.95rem}
@@ -46,12 +46,20 @@ a{color:var(--accent2)}
 </head>
 <body>
 <main>
-  <div class="brand"><div class="logo">ע</div><h1>HebSync</h1></div>
+  <div class="brand"><img class="logo" src="/logo.png" alt=""><h1>HebSync</h1></div>
   <p class="tag">Hebrew subtitles, retimed to the exact file you play — including your TorBox and Real-Debrid streams.<span>כתוביות בעברית, מסונכרנות בדיוק לקובץ שאתם צופים בו</span></p>
 
   <section class="card" id="step-start">
     <h2>Connect your Stremio</h2>
     <p>One step. HebSync finds your Torrentio TorBox or Real-Debrid setup and adds itself to your Stremio — no keys to copy.</p>
+    <details id="os-box">
+      <summary>Optional: add your OpenSubtitles account</summary>
+      <p>HebSync uses free subtitle sources first. OpenSubtitles allows only 5 downloads a day per server unless you sign in; with your own free account you get 20 a day (VIP: 1000). Don't have one? <a href="https://www.opensubtitles.com/en/users/sign_up" target="_blank" rel="noopener">Sign up free</a>.</p>
+      <label for="os-user">OpenSubtitles username</label>
+      <input id="os-user" autocomplete="username" spellcheck="false">
+      <label for="os-pass">OpenSubtitles password</label>
+      <input id="os-pass" type="password" autocomplete="current-password">
+    </details>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
   </section>
@@ -100,13 +108,15 @@ a{color:var(--accent2)}
     </div>
   </details>
 
-  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your debrid key lives only inside your encrypted personal addon link; the server keeps no copy.</p>
+  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your debrid key and optional OpenSubtitles login live only inside your encrypted personal addon link; the server keeps no copy.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id), steps = ["step-start","step-code","step-key","step-done","step-error"];
 function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== id); $("manual").classList.toggle("hidden", id === "step-done"); }
 function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("hidden", !text); }
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
+function osBody(){ const u = $("os-user").value.trim(), p = $("os-pass").value; return u && p ? { os: { u, p } } : {}; }
+const OS_BAD = "OpenSubtitles didn't accept that username and password. Fix them, or clear both to continue without.";
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
 function installed(d){ $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
@@ -120,7 +130,8 @@ async function poll(started){
 }
 $("connect").onclick = async () => {
   $("connect").disabled = true; err("start-err");
-  const d = await post("/api/link/start"); $("connect").disabled = false;
+  const d = await post("/api/link/start", osBody()); $("connect").disabled = false;
+  if (d.status === "bad_os") { $("os-box").open = true; return err("start-err", OS_BAD); }
   if (d.status !== "ok") return err("start-err", d.message || "Stremio isn't reachable right now.");
   session = d.session; $("code").textContent = d.code; $("qr").src = d.qrcode; $("link").href = d.link; $("link").textContent = "Open " + d.link.replace("https://", "");
   show("step-code"); poll(Date.now());
@@ -135,7 +146,8 @@ $("finish").onclick = async () => {
 $("retry").onclick = () => { clearTimeout(polling); session = null; show("step-start"); };
 $("manual-go").onclick = async () => {
   err("manual-err"); $("manual-out").classList.add("hidden");
-  const d = await post("/api/manual", { torrentio: $("manual-in").value.trim() });
+  const d = await post("/api/manual", { torrentio: $("manual-in").value.trim(), ...osBody() });
+  if (d.status === "bad_os") { $("os-box").open = true; return err("manual-err", OS_BAD); }
   if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
   $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };

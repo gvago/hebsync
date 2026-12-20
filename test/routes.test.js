@@ -92,3 +92,29 @@ test("the manifest carries a logo the server itself serves", async () => {
     assert.equal(logo.headers.get("content-type"), "image/png");
   });
 });
+
+test("the English reference comes from a free source before spending OpenSubtitles quota", async () => {
+  const used = [];
+  const fit = { accepted: true, a: 1, b: 1000, residualMs: 0, coverage: 1, anchorOk: true, reason: "accepted" };
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, align: async () => fit, providers: {
+    wizdom: { download: async () => selectedSrt },
+    opensubtitles: { search: async () => [], reference: async () => ({ id: "9", hashMatch: false }), download: async () => { used.push("opensubtitles"); return referenceSrt; } },
+    osv3: { english: async () => [{ id: "5", release: "Other" }, { id: "6", release: "Show S01E01 WEB" }], download: async id => { used.push(`osv3:${id}`); return referenceSrt; } } } });
+  await withServer(app, async base => {
+    const res = await fetch(`${base}/fix/0123456789abcdef/1000/wizdom/42.srt?imdbId=tt1&season=1&episode=1&filename=Show.S01E01.WEB.mkv`);
+    assert.equal(res.status, 200);
+    assert.notEqual(res.headers.get("x-hebsync-status"), "unsynced");
+  });
+  assert.deepEqual(used, ["osv3:6"], "picks the free reference closest to the filename and never touches the OpenSubtitles quota");
+});
+
+test("a hash-matched OpenSubtitles reference still wins, and a failed download falls through to the next source", async () => {
+  const used = [];
+  const fit = { accepted: true, a: 1, b: 1000, residualMs: 0, coverage: 1, anchorOk: true, reason: "accepted" };
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, align: async () => fit, providers: {
+    wizdom: { download: async () => selectedSrt },
+    opensubtitles: { search: async () => [], reference: async () => ({ id: "9", hashMatch: true }), download: async () => { used.push("opensubtitles"); throw new Error("OpenSubtitles download quota exhausted"); } },
+    subdl: { english: async () => [{ id: "1-2", release: "x" }], download: async () => { used.push("subdl"); return referenceSrt; } } } });
+  await withServer(app, async base => assert.equal((await fetch(`${base}/fix/0123456789abcdef/1000/wizdom/42.srt?imdbId=tt1`)).status, 200));
+  assert.deepEqual(used, ["opensubtitles", "subdl"]);
+});

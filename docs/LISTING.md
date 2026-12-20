@@ -20,7 +20,7 @@ Hebrew subtitles retimed to the exact file you play, including releases cut diff
 
 **HebSync: Hebrew subtitles that actually line up**
 
-Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync fetches Hebrew subtitles (Wizdom, OpenSubtitles) and retimes each one to the file you're actually watching.
+Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync fetches Hebrew subtitles (Wizdom, Ktuvit, OpenSubtitles, SubDL) and retimes each one to the file you're actually watching.
 
 **How it syncs**
 - **With TorBox or Real-Debrid (via Torrentio):** HebSync identifies the exact file you're playing and reads its embedded English subtitle timing straight from the file's index. That's only a few hundred KB, never the video. It then retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
