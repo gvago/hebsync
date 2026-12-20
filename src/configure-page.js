@@ -52,6 +52,12 @@ a{color:var(--accent2)}
   <section class="card" id="step-start">
     <h2>Connect your Stremio</h2>
     <p>One step. HebSync finds your Torrentio TorBox or Real-Debrid setup and adds itself to your Stremio — no keys to copy.</p>
+    <details id="mt-box">
+      <summary>Optional: machine translation when there's no Hebrew subtitle</summary>
+      <p>With your own free Gemini API key, HebSync translates the English subtitle to Hebrew when no Hebrew one exists, and lists it last as "🤖 תרגום מכונה". Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a>. It's an API key, not a password, and you can revoke it there any time.</p>
+      <label for="gemini">Gemini API key</label>
+      <input id="gemini" autocomplete="off" spellcheck="false" placeholder="AIza… or AQ.…">
+    </details>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
   </section>
@@ -100,13 +106,15 @@ a{color:var(--accent2)}
     </div>
   </details>
 
-  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your debrid key lives only inside your encrypted personal addon link; the server keeps no copy.</p>
+  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your debrid key, and your Gemini key if you add one, live only inside your encrypted personal addon link; the server keeps no copy.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id), steps = ["step-start","step-code","step-key","step-done","step-error"];
 function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== id); $("manual").classList.toggle("hidden", id === "step-done"); }
 function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("hidden", !text); }
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
+function mtBody(){ const g = $("gemini").value.trim(); return g ? { gemini: g } : {}; }
+const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.";
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
 function installed(d){ $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
@@ -120,7 +128,8 @@ async function poll(started){
 }
 $("connect").onclick = async () => {
   $("connect").disabled = true; err("start-err");
-  const d = await post("/api/link/start"); $("connect").disabled = false;
+  const d = await post("/api/link/start", mtBody()); $("connect").disabled = false;
+  if (d.status === "bad_gemini") { $("mt-box").open = true; return err("start-err", MT_BAD); }
   if (d.status !== "ok") return err("start-err", d.message || "Stremio isn't reachable right now.");
   session = d.session; $("code").textContent = d.code; $("qr").src = d.qrcode; $("link").href = d.link; $("link").textContent = "Open " + d.link.replace("https://", "");
   show("step-code"); poll(Date.now());
@@ -135,7 +144,8 @@ $("finish").onclick = async () => {
 $("retry").onclick = () => { clearTimeout(polling); session = null; show("step-start"); };
 $("manual-go").onclick = async () => {
   err("manual-err"); $("manual-out").classList.add("hidden");
-  const d = await post("/api/manual", { torrentio: $("manual-in").value.trim() });
+  const d = await post("/api/manual", { torrentio: $("manual-in").value.trim(), ...mtBody() });
+  if (d.status === "bad_gemini") { $("mt-box").open = true; return err("manual-err", MT_BAD); }
   if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
   $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };

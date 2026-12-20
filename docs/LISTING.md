@@ -14,7 +14,7 @@ After approval, use "Claim" on the addon page. Put the `stremioAddonsConfig` obj
 
 ## Short description
 
-Hebrew subtitles retimed to the exact file you play, including releases cut differently around ad breaks.
+Hebrew subtitles from Wizdom, Ktuvit, OpenSubtitles and SubDL, retimed to the exact file you play (ad-break cuts included), with correct right-to-left punctuation and optional Gemini translation.
 
 ## Documentation (paste into the listing)
 

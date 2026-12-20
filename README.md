@@ -29,6 +29,10 @@ OpenSubtitles degrades to no results when no API key is configured. Wizdom error
 - `SUBDL_API_KEY` (optional): a free [SubDL](https://subdl.com/panel/api) key. Adds SubDL as a Hebrew source and an English reference source (2,000 searches a day).
 
 Subtitle sources: Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles addon (`opensubtitles-v3.strem.io`, the opensubtitles.org catalog with free downloads) and SubDL. Timing needs an English reference; HebSync takes one matched to the exact file by hash from OpenSubtitles first, then the free sources, and spends OpenSubtitles' download allowance (5 a day per server without a login) only as a last resort. Downloaded files are cached for a year. OpenSubtitles entries leave the list once that allowance is spent, until it resets at midnight UTC. HebSync never asks for anyone's OpenSubtitles password: their API has no user token, only a username and password login.
+
+Every served subtitle is cleaned (credit and advert lines removed, VTT/ASS converted to SRT) and given one right-to-left layout: punctuation at the end of the line and an RLE mark (U+202B) opening each Hebrew line, the form OpenSubtitles uses. Some sources store "pre-reversed" lines with punctuation typed at the start; those are turned around. List entries are labelled by how they will be timed (✅ matches your file, 🔧 synced automatically, 🤖 machine translation).
+
+Machine translation (optional, per user): on Configure a user can add their own Gemini API key. When they do, an English subtitle is translated to Hebrew with `gemini-flash-lite-latest` (about 10 s an episode) and listed last; hearing-impaired tags are dropped first. Each translation is cached and shared, and it is prepared ahead of time when no human Hebrew subtitle exists. The key lives only in the user's encrypted personal link.
 - `AI_VERIFY`: `true` enables optional translation verification
 - `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`: OpenAI-compatible verification endpoint
 - `AI_DAILY_CAP`: maximum AI calls per UTC day, default 100

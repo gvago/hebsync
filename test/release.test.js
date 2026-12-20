@@ -160,7 +160,7 @@ test("retimes against the exact file's index, caches, and never shares results a
     assert.equal(first.headers.get("x-hebsync-method"), "index", text.slice(0, 200));
     const out = parseSrt(text), input = parseSrt(srt);
     assert.equal(out.length, input.length);
-    out.forEach((c, i) => assert.equal(c.text, input[i].text));
+    out.forEach((c, i) => assert.equal(c.text, "\u202b" + input[i].text, "text unchanged apart from the right-to-left mark"));
     const starts = new Set(engA.map(c => c.start)); let close = 0; for (const c of out) if ([...starts].some(s => Math.abs(s - c.start) < 120)) close++;
     assert.ok(close / out.length > 0.95, `${close}/${out.length}`);
     const cdnCalls = net.calls.cdn, again = await fetch(`${base}${localPath(streams[0].subtitles[0].url)}`);
@@ -330,3 +330,14 @@ test("approval is collected and installed by the server even if the page never p
   });
 });
 
+
+test("an optional Gemini key is checked with Google, then sealed into the personal link", async () => {
+  const good = "AIza" + "g".repeat(35), app = createApp({ cache: new MemoryCache(), fetch: async (url, opts) => String(url).includes("generativelanguage") ? new Response("{}", { status: opts?.headers?.["x-goog-api-key"] === good ? 200 : 400 }) : globalThis.fetch(url, opts), env: { RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "https://hebsync.example", RATE_BURST: "100" }, providers: {} });
+  await withServer(app, async base => {
+    const post = body => fetch(`${base}/api/manual`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", ...body }) }).then(r => r.json());
+    assert.equal((await post({ gemini: "AIza" + "b".repeat(35) })).status, "bad_gemini");
+    const ok = await post({ gemini: ` ${good} ` }), cfg = ok.installUrl.split("/u/")[1].split("/")[0];
+    assert.ok(!ok.installUrl.includes(good));
+    assert.equal(userConfig(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), cfg).gemini, good);
+  });
+});

@@ -28,9 +28,9 @@ test("manifest list degradation health and invalid fix are valid fast responses"
   const app = createApp({ providers: { opensubtitles: { search: () => { throw new Error("offline"); } }, wizdom: { search: async () => [], download: async () => "1\n00:00:01,000 --> 00:00:02,000\nשלום\n" } } });
   await withServer(app, async base => {
     const manifest = await (await fetch(`${base}/manifest.json`)).json(); assert.equal(manifest.id, "org.hebsync");
-    const listed = await (await fetch(`${base}/subtitles/movie/tt1234567/filename=test.mkv.json`)).json(); assert.deepEqual(listed, { subtitles: [] });
+    const listed = await (await fetch(`${base}/subtitles/movie/tt1234567/filename=test.mkv.json`)).json(); assert.deepEqual(listed, { subtitles: [], cacheMaxAge: 1800 });
     const invalid = await fetch(`${base}/fix/no/1/wizdom/1.srt`); assert.equal(invalid.status, 400); assert.match(invalid.headers.get("content-type"), /text\/plain/);
-    const fallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(fallback.status, 200); const fallbackBody = await fallback.text(); assert.match(fallbackBody, /HebSync: לא סונכרן/); assert.match(fallbackBody, /00:00:01,000 --> 00:00:02,000\nשלום/); assert.equal(fallback.headers.get("x-hebsync-status"), "unsynced");
+    const fallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(fallback.status, 200); const fallbackBody = await fallback.text(); assert.match(fallbackBody, /HebSync: לא סונכרן/); assert.match(fallbackBody, /00:00:01,000 --> 00:00:02,000\n\u202bשלום/); assert.equal(fallback.headers.get("x-hebsync-status"), "unsynced");
     const cachedFallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(cachedFallback.status, 200); assert.equal(cachedFallback.headers.get("x-hebsync-status"), "unsynced");
     const health = await (await fetch(`${base}/health`)).json(); assert.equal(health.status, "ok");
   });
@@ -133,5 +133,49 @@ test("OpenSubtitles entries leave the list once the day's downloads are spent", 
     assert.deepEqual(await ids(), ["hebsync-opensubtitles-2", "hebsync-wizdom-1"]);
     spent = true;
     assert.deepEqual(await ids(), ["hebsync-wizdom-1"]);
+  });
+});
+
+test("lists answer without extras, allow cross-origin use, label how each entry is timed, and carry cache headers", async () => {
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, providers: { wizdom: { search: async () => [{ id: "1", release: "W" }] }, opensubtitles: { search: async () => [{ id: "2", release: "O", hashMatch: true }] } } });
+  await withServer(app, async base => {
+    const bare = await fetch(`${base}/subtitles/series/tt0903747:1:1.json`), body = await bare.json();
+    assert.equal(bare.status, 200);
+    assert.equal(bare.headers.get("access-control-allow-origin"), "*");
+    assert.equal(bare.headers.get("cache-control"), "public, max-age=1800");
+    assert.deepEqual(body.subtitles.map(x => x.label), ["✅ תואם לקובץ · O", "🔧 מסונכרן אוטומטית · W"], "an exact-file match comes first");
+    assert.equal((await fetch(`${base}/manifest.json`)).headers.get("cache-control"), "public, max-age=3600");
+  });
+});
+
+test("served Hebrew drops credit lines and gets one right-to-left layout", async () => {
+  const pre = "1\n00:00:01,000 --> 00:00:02,000\nתורגם ע\"י צוות Qsubs\n\n2\n00:00:03,000 --> 00:00:04,000\n...אני לא יודע\n\n3\n00:00:05,000 --> 00:00:06,000\n- ?באמת\n- !כן\n";
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, providers: { wizdom: { download: async () => pre }, opensubtitles: { search: async () => [], reference: async () => null } } });
+  await withServer(app, async base => {
+    const text = await (await fetch(`${base}/fix/0123456789abcdef/1000/wizdom/7.srt`)).text();
+    assert.doesNotMatch(text, /Qsubs/);
+    assert.match(text, /\u202bאני לא יודע\.\.\./);
+    assert.match(text, /\u202b- באמת\?\n\u202b- כן!/);
+    assert.match(text, /HebSync: לא סונכרן/, "the unsynced notice survives the credit filter");
+  });
+});
+
+test("with the user's Gemini key, an English subtitle is translated once, listed last, and shared", async () => {
+  const { releaseConfig, seal } = await import("../src/release.js");
+  const SECRET = "m".repeat(32), gemini = "AIza" + "x".repeat(35), english = "1\n00:00:01,000 --> 00:00:02,000\n(WHISPERS) Hello there\n\n2\n00:00:03,000 --> 00:00:04,000\nGoodbye\n";
+  let geminiCalls = 0;
+  const fakeFetch = async (url, opts) => { if (String(url).includes("generativelanguage")) { geminiCalls++; const rows = JSON.parse(JSON.parse(opts.body).contents[0].parts[0].text); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(rows.map(r => ({ i: r.i, t: `עב:${r.t}` }))) }] } }] }); } return globalThis.fetch(url, opts); };
+  const app = createApp({ cache: new MemoryCache(), fetch: fakeFetch, env: { AI_VERIFY: "false", RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "http://x" }, providers: { osv3: { english: async () => [{ id: "55", release: "Show.WEB" }], download: async () => english } } });
+  const cfg = seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", g: gemini });
+  await withServer(app, async base => {
+    const list = await (await fetch(`${base}/u/${cfg}/subtitles/series/tt1:1:1/filename=a.mkv.json`)).json();
+    assert.equal(list.subtitles.length, 1); assert.equal(list.subtitles[0].id, "hebsync-mt-osv3.55"); assert.match(list.subtitles[0].label, /תרגום מכונה/);
+    assert.ok(!list.subtitles[0].url.includes(gemini), "the key travels only sealed");
+    await new Promise(r => setTimeout(r, 50)); // no human Hebrew subtitle, so translation starts ahead of time
+    const plainList = await (await fetch(`${base}/subtitles/series/tt1:1:1/filename=a.mkv.json`)).json();
+    assert.equal(plainList.subtitles.length, 0, "no key, no translation row");
+    const text = await (await fetch(`${base}/fix/0123456789abcdef/1000/mt/osv3.55.srt`)).text();
+    assert.match(text, /עב:Hello there/, "hearing-impaired tags are dropped before translating; the cached translation serves the public path too");
+    assert.equal(geminiCalls, 1);
   });
 });
