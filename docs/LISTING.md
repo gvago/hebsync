@@ -20,12 +20,19 @@ Hebrew subtitles from Wizdom, Ktuvit, OpenSubtitles and SubDL, retimed to the ex
 
 **HebSync: Hebrew subtitles that actually line up**
 
-Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync fetches Hebrew subtitles (Wizdom, Ktuvit, OpenSubtitles, SubDL) and retimes each one to the file you're actually watching.
+Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync collects Hebrew subtitles from Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles catalog and SubDL, and retimes each one to the file you're actually watching.
 
 **How it syncs**
-- **With TorBox or Real-Debrid (via Torrentio):** HebSync identifies the exact file you're playing and reads its embedded English subtitle timing straight from the file's index. That's only a few hundred KB, never the video. It then retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
-- **Without debrid:** HebSync matches an English reference subtitle to your file by its fingerprint and retimes against it, also per segment when the reference matches your exact file.
-- If the evidence isn't strong enough, you get the subtitle unchanged, with a short "not synced" note at the start. HebSync never guesses.
+- **With TorBox or Real-Debrid (via Torrentio):** HebSync identifies the exact file you're playing and reads its embedded English subtitle timing straight from the file's index (a few hundred KB, never the video). It then retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
+- **Without debrid:** HebSync aligns against an English subtitle for the same title, matched to your exact file when one exists.
+- If the evidence isn't strong enough, you get the subtitle unchanged with a short "לא סונכרן" (not synced) note at the start. HebSync never guesses.
+
+Every entry says how it will be timed: ✅ matches your file, 🔧 synced automatically, 🤖 machine translation.
+
+**Also**
+- Correct right-to-left punctuation in every player, whichever site the subtitle came from.
+- Credit and advert lines removed.
+- Optional: add your own free Gemini API key on the Configure page, and HebSync translates the English subtitle to Hebrew when no Hebrew one exists (listed last, as 🤖).
 
 **Setup**
 1. Install. Subtitles work right away.
@@ -34,9 +41,7 @@ Most Hebrew subtitles are timed for one release, and the one you're playing ofte
 
 **Privacy**
 - You approve on Stremio's own site, so HebSync never sees your password.
-- Your debrid key is kept only inside your own encrypted addon link. The server stores no keys.
+- Your debrid key (and Gemini key, if you add one) is kept only inside your own encrypted addon link. The server stores no keys.
 - Only TorBox / Real-Debrid files that are already cached are read, and only their index.
 
-**Tips**
-- Pick the HebSync subtitle on a TorBox / Real-Debrid stream marked `[TB+]` or `[RD+]` for the best sync.
-- If a subtitle shows "לא סונכרן" (not synced) at the start, try another HebSync subtitle in the list.
+**Open source:** https://github.com/gvago/hebsync (AGPL-3.0). Report a subtitle problem there.
