@@ -7,7 +7,7 @@ import { parseSrt } from "../src/srt.js";
 // Ortal's failure: hash-less series request, filename query returns nothing, and the chain stopped there.
 test("hash-less series request still reaches an imdb plus episode reference tier", () => {
   const attempts = referenceAttempts({ imdbId: "tt0455275", season: "3", episode: "9", filename: "Prison.Break.S03E09.720p.mkv" });
-  assert.equal(attempts.length, 2, "filename tier then imdb plus episode tier");
+  assert.equal(attempts.length, 1, "with an IMDb id the filename is not a tier: OpenSubtitles treats it as a text filter that empties the results");
   assert.deepEqual(attempts.at(-1), { imdbId: "tt0455275", season: "3", episode: "9" });
   assert.ok(!("filename" in attempts.at(-1)), "last tier must not depend on the filename that just missed");
 });
@@ -15,8 +15,17 @@ test("hash-less series request still reaches an imdb plus episode reference tier
 test("hash request keeps the hash tier first and still degrades to broader tiers", () => {
   const attempts = referenceAttempts({ imdbId: "tt0133093", videoHash: "8e245d9679d31e12", videoSize: "123", filename: "The.Matrix.mkv" });
   assert.equal(attempts[0].videoHash, "8e245d9679d31e12");
-  assert.equal(attempts.length, 3);
+  assert.equal(attempts.length, 2);
   assert.deepEqual(attempts.at(-1), { imdbId: "tt0133093" });
+});
+
+test("the filename is searched only when there is no IMDb id", async () => {
+  assert.deepEqual(referenceAttempts({ filename: "Some.Show.mkv" }), [{ filename: "Some.Show.mkv" }]);
+  const original = globalThis.fetch, urls = []; globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ data: [] }); };
+  try { const os = createProviders({ OPENSUBTITLES_API_KEY: "k" }).opensubtitles; await os.search({ imdbId: "tt1375666", filename: "Inception.2010.mkv" }); await os.search({ filename: "Inception.2010.mkv" }); }
+  finally { globalThis.fetch = original; }
+  assert.ok(!urls[0].includes("query="), "no text filter next to an IMDb id");
+  assert.match(urls[1], /query=inception\.2010\.mkv/);
 });
 
 test("no imdb id and no hash yields no attempts instead of a useless query", () => {
@@ -32,12 +41,12 @@ test("reference walks to the next tier when an earlier tier throws", async () =>
   const calls = [];
   const providers = createProviders({ OPENSUBTITLES_API_KEY: "x" });
   providers.opensubtitles.search = async (context) => {
-    calls.push(context.filename ? "filename" : "episode");
-    if (context.filename) throw new Error("provider HTTP 301");
+    calls.push(context.videoHash ? "hash" : "episode");
+    if (context.videoHash) throw new Error("provider HTTP 301");
     return [{ id: "42", release: "ref", hashMatch: false }];
   };
-  const found = await providers.opensubtitles.reference({ imdbId: "tt1", season: "3", episode: "9", filename: "x.mkv" });
-  assert.deepEqual(calls, ["filename", "episode"], "a thrown tier must not end the chain");
+  const found = await providers.opensubtitles.reference({ imdbId: "tt1", season: "3", episode: "9", videoHash: "0123456789abcdef", videoSize: "1", filename: "x.mkv" });
+  assert.deepEqual(calls, ["hash", "episode"], "a thrown tier must not end the chain");
   assert.equal(found.id, "42");
 });
 
