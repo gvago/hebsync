@@ -201,3 +201,20 @@ test("a translation that isn't ready yet gives the player a notice, then the rea
     assert.equal(calls, 2);
   });
 });
+
+test("translation falls back to the episode's other English subtitle when the listed one can't be downloaded", async () => {
+  const { releaseConfig, seal } = await import("../src/release.js");
+  const SECRET = "m".repeat(32), gemini = "AIza" + "x".repeat(35), english = "1\n00:00:01,000 --> 00:00:02,000\nHello\n";
+  const fakeFetch = async (url, opts) => { const rows = JSON.parse(JSON.parse(opts.body).contents[0].parts[0].text); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(rows.map(r => ({ i: r.i, t: "שלום" }))) }] } }] }); };
+  let osv3Up = true;
+  const app = createApp({ mtWaitMs: 2000, cache: new MemoryCache(), fetch: fakeFetch, env: { HINT_WAIT_MS: "0", AI_VERIFY: "false", RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "http://x" }, providers: {
+    osv3: { english: async () => [{ id: "55", release: "Show.WEB" }], download: async () => { if (!osv3Up) throw new Error("osv3 down"); return english; } },
+    subdl: { english: async () => [{ id: "1-2", release: "Show.WEB.SubDL" }], download: async () => english } } });
+  const cfg = seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", g: gemini });
+  await withServer(app, async base => {
+    osv3Up = false;
+    const list = (await (await fetch(`${base}/u/${cfg}/subtitles/series/tt1:1:1/filename=a.mkv.json`)).json()).subtitles, row = list.find(s => s.id.startsWith("hebsync-mt-"));
+    assert.equal(row.id, "hebsync-mt-osv3.55", "the listed source is unreachable");
+    assert.match(await (await fetch(`${base}${new URL(row.url).pathname}`)).text(), /שלום/, "SubDL's English was translated instead");
+  });
+});

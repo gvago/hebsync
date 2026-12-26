@@ -67,6 +67,37 @@ export async function torboxLibraryFile(fetchImpl, key, filename, size) {
   for (const t of list.data) for (const f of Array.isArray(t?.files) ? t.files : []) if (f?.size === size && String(f.short_name || f.name || "").split("/").pop() === filename && /^[0-9a-f]{40}$/i.test(t.hash || "") && Number.isInteger(t.id) && Number.isInteger(f.id)) hits.push({ h: t.hash.toLowerCase(), t: t.id, f: f.id });
   return hits.length ? hits[0] : null; // the same name and size in two torrents is the same file
 }
+// Real-Debrid lists torrents without their files, so only torrents that could hold the file get a per-torrent lookup: a single file of that exact size, or a larger pack whose name shares the show's first word.
+export function realdebridKeyOf(torrentio) { return /(?:\/|\||%7C)realdebrid=([A-Z0-9]{40,64})(?:\||%7C|\/|$)/.exec(String(torrentio || ""))?.[1] || null; }
+export async function realdebridLibraryFile(fetchImpl, key, filename, size) {
+  if (!key || !filename || !Number.isSafeInteger(size) || size <= 0) return null;
+  const id = `rd:${key}`, now = Date.now(), auth = { headers: { Authorization: `Bearer ${key}` } }; let list = libraryLists.get(id);
+  if (!list || list.expires < now) {
+    const out = await getJson(fetchImpl, `${REALDEBRID}/torrents?limit=2500`, auth, 5000, 32 * 1024 * 1024);
+    if (!Array.isArray(out)) throw new Error("real-debrid library unavailable");
+    list = { expires: now + 120000, data: out }; libraryLists.set(id, list); if (libraryLists.size > 500) libraryLists.delete(libraryLists.keys().next().value);
+  }
+  const word = (/^[^A-Za-z0-9]*([A-Za-z0-9]{3,})/.exec(filename)?.[1] || "").toLowerCase();
+  const maybe = list.data.filter(t => t?.status === "downloaded" && typeof t.id === "string" && /^[0-9a-f]{40}$/i.test(t.hash || "") && (t.bytes === size || (t.bytes > size && word && String(t.filename || "").toLowerCase().includes(word)))).slice(0, 10);
+  for (const t of maybe) {
+    const info = await getJson(fetchImpl, `${REALDEBRID}/torrents/info/${encodeURIComponent(t.id)}`, auth, 5000, 4 * 1024 * 1024).catch(() => null);
+    const selected = (Array.isArray(info?.files) ? info.files : []).filter(f => f?.selected === 1), k = selected.findIndex(f => f.bytes === size && String(f.path || "").split("/").pop() === filename);
+    if (k >= 0 && typeof info.links?.[k] === "string") return { h: t.hash.toLowerCase(), t: t.id, f: selected[k].id, link: info.links[k] }; // links follow the selected files in order
+  }
+  return null;
+}
+export async function realdebridFileUrl(fetchImpl, key, link) {
+  const out = await getJson(fetchImpl, `${REALDEBRID}/unrestrict/link`, { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ link }).toString() }, 5000);
+  if (typeof out?.download !== "string") throw new Error("real-debrid link unavailable");
+  return out.download;
+}
+// One entry point for the app: finds a played file in whichever debrid library the user's Torrentio config names.
+export async function libraryFile(fetchImpl, torrentio, filename, size) {
+  const tb = torboxKeyOf(torrentio); if (tb) { const m = await torboxLibraryFile(fetchImpl, tb, filename, size); return m && { h: m.h, i: m.f, lib: { p: "torbox", t: m.t, f: m.f } }; }
+  const rd = realdebridKeyOf(torrentio); if (rd) { const m = await realdebridLibraryFile(fetchImpl, rd, filename, size); return m && { h: m.h, i: m.f, lib: { p: "realdebrid", link: m.link } }; }
+  return null;
+}
+export function libraryUrl(fetchImpl, torrentio, lib) { return lib.p === "torbox" ? torboxFileUrl(fetchImpl, torboxKeyOf(torrentio), lib.t, lib.f) : realdebridFileUrl(fetchImpl, realdebridKeyOf(torrentio), lib.link); }
 export async function torboxFileUrl(fetchImpl, key, torrentId, fileId) {
   const out = await getJson(fetchImpl, `${TORBOX}/torrents/requestdl?token=${encodeURIComponent(key)}&torrent_id=${torrentId}&file_id=${fileId}`, {}, 5000);
   if (out?.success !== true || typeof out.data !== "string") throw new Error("torbox link unavailable");
