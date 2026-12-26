@@ -22,16 +22,15 @@ npm install
 PORT=7000 PUBLIC_BASE_URL=https://your-host.example npm start
 ```
 
-Stremio needs the subtitle URLs on public HTTPS. The `Dockerfile` builds a small production image. Sources without credentials (OpenSubtitles without an API key, SubDL without a key, Ktuvit without an account) are simply skipped.
+Stremio needs the subtitle URLs on public HTTPS. The `Dockerfile` builds a small production image. Sources without credentials (OpenSubtitles without an API key, Ktuvit without an account) are simply skipped.
 
 ## Configuration
 
 - `PORT`: HTTP port, default 7000
 - `PUBLIC_BASE_URL`: public HTTPS origin used in subtitle URLs
 - `OPENSUBTITLES_API_KEY`: OpenSubtitles REST API v2 key
-- `SUBDL_API_KEY` (optional): a free [SubDL](https://subdl.com/panel/api) key. Adds SubDL as a Hebrew source and an English reference source (2,000 searches a day).
 
-Subtitle sources: Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles addon (`opensubtitles-v3.strem.io`, the opensubtitles.org catalog with free downloads) and SubDL. Timing needs an English reference; HebSync takes one matched to the exact file by hash from OpenSubtitles first, then the free sources, and spends OpenSubtitles' download allowance (5 a day per server without a login) only as a last resort. Downloaded files are cached for a year. OpenSubtitles entries leave the list once that allowance is spent, until it resets at midnight UTC. HebSync never asks for anyone's OpenSubtitles password: their API has no user token, only a username and password login.
+Subtitle sources: Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles addon (`opensubtitles-v3.strem.io`, the opensubtitles.org catalog with free downloads) and SubDL. SubDL runs only on each user's own free API key, added on Configure: a key allows 2,000 searches a day, so one server key can't serve everyone. Public installs without a key skip SubDL. Timing needs an English reference; HebSync takes one matched to the exact file by hash from OpenSubtitles first, then the free sources, and spends OpenSubtitles' download allowance (5 a day per server without a login) only as a last resort. Downloaded files are cached for a year. OpenSubtitles entries leave the list once that allowance is spent, until it resets at midnight UTC. HebSync never asks for anyone's OpenSubtitles password: their API has no user token, only a username and password login.
 
 Every served subtitle is cleaned (credit and advert lines removed, VTT/ASS converted to SRT) and given one right-to-left layout: punctuation at the end of the line and an RLE mark (U+202B) opening each Hebrew line, the form OpenSubtitles uses. Some sources store "pre-reversed" lines with punctuation typed at the start; those are turned around. List entries are labelled by how they will be timed (✅ matches your file, 🔧 synced automatically, 🤖 machine translation).
 

@@ -28,11 +28,13 @@ export function unseal(config, sealed) {
   try { const b = Buffer.from(sealed, "base64url"); if (b.length < 29) return null; const d = createDecipheriv("aes-256-gcm", config.key, b.subarray(0, 12)); d.setAuthTag(b.subarray(-16)); return JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString()); } catch { return null; }
 }
 export function geminiKey(g) { return geminiKeyLooksValid(g) ? g : undefined; }
-export function userConfig(config, cfg) { const v = unseal(config, cfg); return v?.v === 1 && normalizeTorrentio(v.t) === v.t ? { torrentio: v.t, ...(geminiKey(v.g) ? { gemini: v.g } : {}) } : null; } // g: the user's own Gemini key for machine translation, optional
-export function signRef(config, { torrentio, h, i, type, id, gemini }) { return seal(config, { v: 2, t: torrentio, h: h.toLowerCase(), i, k: type, id, ...(gemini ? { g: gemini } : {}) }); }
+export function subdlKey(d) { return typeof d === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(d) ? d : undefined; }
+const keysOf = v => ({ ...(geminiKey(v.g) ? { gemini: v.g } : {}), ...(subdlKey(v.d) ? { subdl: v.d } : {}) });
+export function userConfig(config, cfg) { const v = unseal(config, cfg); return v?.v === 1 && normalizeTorrentio(v.t) === v.t ? { torrentio: v.t, ...keysOf(v) } : null; } // g: the user's own Gemini key for machine translation; d: their own SubDL API key. Both optional.
+export function signRef(config, { torrentio, h, i, type, id, gemini, subdl }) { return seal(config, { v: 2, t: torrentio, h: h.toLowerCase(), i, k: type, id, ...(gemini ? { g: gemini } : {}), ...(subdl ? { d: subdl } : {}) }); }
 export function verifyRef(config, ref) {
   const p = unseal(config, ref);
-  return p?.v === 2 && normalizeTorrentio(p.t) === p.t && /^[0-9a-f]{40}$/.test(p.h) && Number.isInteger(p.i) && p.i >= 0 && /^(movie|series)$/.test(p.k) && ID_RE.test(p.id) ? { torrentio: p.t, h: p.h, i: p.i, type: p.k, id: p.id, ...(geminiKey(p.g) ? { gemini: p.g } : {}) } : null;
+  return p?.v === 2 && normalizeTorrentio(p.t) === p.t && /^[0-9a-f]{40}$/.test(p.h) && Number.isInteger(p.i) && p.i >= 0 && /^(movie|series)$/.test(p.k) && ID_RE.test(p.id) ? { torrentio: p.t, h: p.h, i: p.i, type: p.k, id: p.id, ...keysOf(p) } : null;
 }
 export function fileIdentity(stream) { const m = typeof stream?.url === "string" && TORRENTIO_RESOLVE.exec(stream.url); return m ? { h: m[1].toLowerCase(), i: Number(m[2]) } : null; }
 

@@ -224,7 +224,7 @@ test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync
   await withServer(app, async base => {
     const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await connect(base, post);
-    assert.deepEqual(d, { status: "installed", replaced: true, account: "or…@gmail.com", setup: { debrid: "torbox", from: "torrentio", translation: false } });
+    assert.deepEqual(d, { status: "installed", replaced: true, account: "or…@gmail.com", setup: { debrid: "torbox", from: "torrentio", translation: false, subdl: false } });
     const after = fake.state.sets[0];
     assert.deepEqual(after.map(a => a.manifest.id), ["cinemeta", "org.hebsync", "com.stremio.torrentio.addon", "org.hebsync.release"]);
     assert.match(after[1].transportUrl, /^https:\/\/hebsync\.example\/u\/[\w-]+\/manifest\.json$/); assert.deepEqual(after[1].manifest.resources, ["subtitles", "stream"]);
@@ -232,7 +232,7 @@ test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync
     const personal = await (await fetch(`${base}${localPath(after[1].transportUrl)}`)).json(); assert.equal(personal.id, "org.hebsync");
     assert.match(personal.description, /TorBox key ✓, translation off/); assert.equal(after[1].manifest.description, personal.description);
     const cfg = await fetch(`${base}${localPath(after[1].transportUrl).replace("manifest.json", "configure")}`, { redirect: "manual" });
-    assert.equal(cfg.headers.get("location"), "/configure?current=torbox&mt=0");
+    assert.equal(cfg.headers.get("location"), "/configure?current=torbox&mt=0&sd=0");
   });
 });
 test("connect without a Torrentio debrid addon asks for a key, checks it with its service, then installs", async () => {
@@ -243,7 +243,7 @@ test("connect without a Torrentio debrid addon asks for a key, checks it with it
     assert.equal(d.status, "need_key"); assert.ok(!d.session.includes("AUTHKEY") && !Buffer.from(d.session, "base64url").toString("latin1").includes("AUTHKEY"));
     assert.equal((await (await post("/api/link/finish", { session: d.session, torbox: "11111111-2222-4333-8444-555555555555" })).json()).status, "bad_key");
     assert.equal(fake.state.sets.length, 0);
-    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b" })).json(), { status: "installed", replaced: false, account: "or…@gmail.com", setup: { debrid: "torbox", from: "pasted", translation: false } });
+    assert.deepEqual(await (await post("/api/link/finish", { session: d.session, torbox: "0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b" })).json(), { status: "installed", replaced: false, account: "or…@gmail.com", setup: { debrid: "torbox", from: "pasted", translation: false, subdl: false } });
     assert.deepEqual(fake.state.sets[0].map(a => a.manifest.id), ["cinemeta", "org.hebsync"]);
     assert.equal((await (await post("/api/link/finish", { session: "forged", torbox: "0b1f6a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b" })).json()).status, "error");
     assert.equal((await (await post("/api/link/poll", { session: d.session })).json()).status, "error", "a key session can't be replayed as a link session");
@@ -342,5 +342,20 @@ test("an optional Gemini key is checked with Google, then sealed into the person
     const ok = await post({ gemini: ` ${good} ` }), cfg = ok.installUrl.split("/u/")[1].split("/")[0];
     assert.ok(!ok.installUrl.includes(good));
     assert.equal(userConfig(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), cfg).gemini, good);
+  });
+});
+
+test("SubDL runs only on the user's own key: checked, sealed into the link, used for their list, never for public lists", async () => {
+  const good = "s".repeat(32), seen = [], app = createApp({ cache: new MemoryCache(), fetch: async (url, opts) => String(url).startsWith("https://api.subdl.com/api/v2/me") ? new Response("{}", { status: opts?.headers?.Authorization === `Bearer ${good}` ? 200 : 403 }) : globalThis.fetch(url, opts), env: { RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "https://hebsync.example", RATE_BURST: "100", AI_VERIFY: "false" },
+    providers: { subdl: { search: async ctx => { seen.push(ctx.subdl); return [{ id: "1-2", release: "Show.SubDL" }]; } } } });
+  await withServer(app, async base => {
+    const post = body => fetch(`${base}/api/manual`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", ...body }) }).then(r => r.json());
+    assert.equal((await post({ subdl: "b".repeat(32) })).status, "bad_subdl");
+    const ok = await post({ subdl: good }), cfg = ok.installUrl.split("/u/")[1].split("/")[0];
+    assert.ok(!ok.installUrl.includes(good)); assert.equal(ok.setup.subdl, true);
+    const list = async path => (await (await fetch(`${base}${path}/subtitles/series/tt1:1:2.json`)).json()).subtitles;
+    assert.equal((await list("")).length, 0, "public list skips SubDL");
+    assert.equal((await list(`/u/${cfg}`))[0].id, "hebsync-subdl-1-2");
+    assert.deepEqual(seen, [good]);
   });
 });

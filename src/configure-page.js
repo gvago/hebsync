@@ -66,6 +66,12 @@ a{color:var(--accent2)}
       <label for="gemini">Gemini API key</label>
       <input id="gemini" autocomplete="off" spellcheck="false" placeholder="AIza… or AQ.…">
     </div>
+    <div class="mt" id="sd-box">
+      <h3>More Hebrew subtitles from SubDL (optional)</h3>
+      <p>SubDL often has Hebrew subtitles the other sources don't. Its API is free but limited per key, so each person uses their own. Sign up at <a href="https://subdl.com" target="_blank" rel="noopener">subdl.com</a>, then copy your key from the <a href="https://subdl.com/panel/api" target="_blank" rel="noopener">API page</a>.</p>
+      <label for="subdl">SubDL API key</label>
+      <input id="subdl" autocomplete="off" spellcheck="false" placeholder="Your SubDL API key">
+    </div>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
   </section>
@@ -123,15 +129,16 @@ const $ = id => document.getElementById(id), steps = ["step-start","step-code","
 function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== id); $("manual").classList.toggle("hidden", id === "step-done"); if (id === "step-done") $("current").classList.add("hidden"); }
 function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("hidden", !text); }
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
-function mtBody(){ const g = $("gemini").value.trim(); return g ? { gemini: g } : {}; }
-const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.";
+function mtBody(){ const g = $("gemini").value.trim(), d = $("subdl").value.trim(); return { ...(g ? { gemini: g } : {}), ...(d ? { subdl: d } : {}) }; }
+const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.", SD_BAD = "SubDL didn't accept that key. Check it, or clear it to continue without SubDL.";
 const FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted" };
 function setupList(el, s){
   const items = [[true, (s.debrid === "torbox" ? "TorBox" : "Real-Debrid") + " key" + (FROM[s.from] ? ", " + FROM[s.from] : "")],
-    s.translation ? [true, "Translation on, your Gemini key works"] : [false, "Translation off, no Gemini key added"]];
+    s.translation ? [true, "Translation on, your Gemini key works"] : [false, "Translation off, no Gemini key added"],
+    s.subdl ? [true, "SubDL on, your key works"] : [false, "SubDL off, no SubDL key added"]];
   $(el).replaceChildren(...items.map(([on, text]) => { const li = document.createElement("li"); li.className = on ? "on" : "off"; li.textContent = (on ? "✓ " : "– ") + text; return li; }));
 }
-{ const q = new URLSearchParams(location.search), c = q.get("current"); if (c === "torbox" || c === "realdebrid") { setupList("current-setup", { debrid: c, translation: q.get("mt") === "1" }); $("current").classList.remove("hidden"); } }
+{ const q = new URLSearchParams(location.search), c = q.get("current"); if (c === "torbox" || c === "realdebrid") { setupList("current-setup", { debrid: c, translation: q.get("mt") === "1", subdl: q.get("sd") === "1" }); $("current").classList.remove("hidden"); } }
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
 function installed(d){ if (d.setup) setupList("done-setup", d.setup); $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
@@ -147,6 +154,7 @@ $("connect").onclick = async () => {
   $("connect").disabled = true; err("start-err");
   const d = await post("/api/link/start", mtBody()); $("connect").disabled = false;
   if (d.status === "bad_gemini") { $("gemini").focus(); return err("start-err", MT_BAD); }
+  if (d.status === "bad_subdl") { $("subdl").focus(); return err("start-err", SD_BAD); }
   if (d.status !== "ok") return err("start-err", d.message || "Stremio isn't reachable right now.");
   session = d.session; $("code").textContent = d.code; $("qr").src = d.qrcode; $("link").href = d.link; $("link").textContent = "Open " + d.link.replace("https://", "");
   show("step-code"); poll(Date.now());
@@ -163,6 +171,7 @@ $("manual-go").onclick = async () => {
   err("manual-err"); $("manual-out").classList.add("hidden");
   const d = await post("/api/manual", { torrentio: $("manual-in").value.trim(), ...mtBody() });
   if (d.status === "bad_gemini") { $("gemini").focus(); return err("manual-err", MT_BAD); }
+  if (d.status === "bad_subdl") { $("subdl").focus(); return err("manual-err", SD_BAD); }
   if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
   if (d.setup) setupList("manual-setup", d.setup); $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };
