@@ -36,6 +36,7 @@ input:focus{outline:2px solid var(--accent);outline-offset:1px}
 .err{color:var(--err);font-size:.92rem;margin:.25rem 0 .75rem}
 .row{display:flex;gap:.6rem}.row .btn{flex:1}
 details{margin-top:.5rem}
+.mt{margin:1rem 0;padding:.9rem 1rem;border:1px solid rgba(255,255,255,.12);border-radius:12px}.mt h3{font-size:1rem;margin:0 0 .35rem}.mt p{margin:0 0 .75rem}
 summary{cursor:pointer;color:var(--muted);padding:.5rem 0;list-style:none}
 summary::before{content:"▸ ";}details[open] summary::before{content:"▾ ";}
 .fine{color:var(--muted);font-size:.85rem;line-height:1.5;margin-top:1.5rem}
@@ -52,12 +53,12 @@ a{color:var(--accent2)}
   <section class="card" id="step-start">
     <h2>Connect your Stremio</h2>
     <p>One step. HebSync finds your Torrentio TorBox or Real-Debrid setup and adds itself to your Stremio — no keys to copy.</p>
-    <details id="mt-box">
-      <summary>Optional: machine translation when there's no Hebrew subtitle</summary>
-      <p>With your own free Gemini API key, HebSync translates the English subtitle to Hebrew when no Hebrew one exists, and lists it last as "🤖 תרגום מכונה". Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a>. It's an API key, not a password, and you can revoke it there any time.</p>
+    <div class="mt" id="mt-box">
+      <h3>🤖 Translation (optional)</h3>
+      <p>No Hebrew subtitle for something? Add your own free Gemini API key and HebSync translates the English subtitle to Hebrew, listed last as "🤖 תרגום מכונה". Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a>. It's an API key, not a password, and you can revoke it there any time.</p>
       <label for="gemini">Gemini API key</label>
       <input id="gemini" autocomplete="off" spellcheck="false" placeholder="AIza… or AQ.…">
-    </details>
+    </div>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
   </section>
@@ -129,7 +130,7 @@ async function poll(started){
 $("connect").onclick = async () => {
   $("connect").disabled = true; err("start-err");
   const d = await post("/api/link/start", mtBody()); $("connect").disabled = false;
-  if (d.status === "bad_gemini") { $("mt-box").open = true; return err("start-err", MT_BAD); }
+  if (d.status === "bad_gemini") { $("gemini").focus(); return err("start-err", MT_BAD); }
   if (d.status !== "ok") return err("start-err", d.message || "Stremio isn't reachable right now.");
   session = d.session; $("code").textContent = d.code; $("qr").src = d.qrcode; $("link").href = d.link; $("link").textContent = "Open " + d.link.replace("https://", "");
   show("step-code"); poll(Date.now());
@@ -145,7 +146,7 @@ $("retry").onclick = () => { clearTimeout(polling); session = null; show("step-s
 $("manual-go").onclick = async () => {
   err("manual-err"); $("manual-out").classList.add("hidden");
   const d = await post("/api/manual", { torrentio: $("manual-in").value.trim(), ...mtBody() });
-  if (d.status === "bad_gemini") { $("mt-box").open = true; return err("manual-err", MT_BAD); }
+  if (d.status === "bad_gemini") { $("gemini").focus(); return err("manual-err", MT_BAD); }
   if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
   $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };
