@@ -2,11 +2,11 @@
 import { keyProvider, normalizeTorrentio } from "./release.js";
 const LINK = "https://link.stremio.com/api/v2", API = "https://api.strem.io/api", TORBOX = "https://api.torbox.app/v1/api", REALDEBRID = "https://api.real-debrid.com/rest/1.0";
 
-async function getJson(fetchImpl, url, options = {}, timeoutMs = 8000) {
+async function getJson(fetchImpl, url, options = {}, timeoutMs = 8000, maxBytes = 1024 * 1024) {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(url, { redirect: "error", signal: controller.signal, ...options, headers: { "User-Agent": "HebSync/1.6", ...options.headers } });
-    const text = await response.text(); if (text.length > 1024 * 1024) throw new Error("response too large");
+    const text = await response.text(); if (text.length > maxBytes) throw new Error("response too large");
     return JSON.parse(text);
   } finally { clearTimeout(timer); }
 }
@@ -50,6 +50,27 @@ export async function installPersonal(fetchImpl, authKey, addons, descriptor) {
   const check = await getAddons(fetchImpl, authKey);
   if (!check.some(a => a?.transportUrl === descriptor.transportUrl)) throw new Error("stremio install not confirmed");
   return { replaced: at >= 0 };
+}
+// Files saved in the user's own TorBox library (AIOStreams lists them as "Library") are often not on Torrentio.
+// A file counts only when both its name and exact byte size match what the player reported. Listings are kept 2 minutes per key, in memory only.
+const libraryLists = new Map();
+export function torboxKeyOf(torrentio) { return /(?:\/|\||%7C)torbox=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\||%7C|\/|$)/i.exec(String(torrentio || ""))?.[1] || null; }
+export async function torboxLibraryFile(fetchImpl, key, filename, size) {
+  if (!key || !filename || !Number.isSafeInteger(size) || size <= 0) return null;
+  const id = key.toLowerCase(), now = Date.now(); let list = libraryLists.get(id);
+  if (!list || list.expires < now) {
+    const out = await getJson(fetchImpl, `${TORBOX}/torrents/mylist?bypass_cache=true`, { headers: { Authorization: `Bearer ${key}` } }, 5000, 32 * 1024 * 1024);
+    if (out?.success !== true || !Array.isArray(out.data)) throw new Error("torbox library unavailable");
+    list = { expires: now + 120000, data: out.data }; libraryLists.set(id, list); if (libraryLists.size > 500) libraryLists.delete(libraryLists.keys().next().value);
+  }
+  const hits = [];
+  for (const t of list.data) for (const f of Array.isArray(t?.files) ? t.files : []) if (f?.size === size && String(f.short_name || f.name || "").split("/").pop() === filename && /^[0-9a-f]{40}$/i.test(t.hash || "") && Number.isInteger(t.id) && Number.isInteger(f.id)) hits.push({ h: t.hash.toLowerCase(), t: t.id, f: f.id });
+  return hits.length ? hits[0] : null; // the same name and size in two torrents is the same file
+}
+export async function torboxFileUrl(fetchImpl, key, torrentId, fileId) {
+  const out = await getJson(fetchImpl, `${TORBOX}/torrents/requestdl?token=${encodeURIComponent(key)}&torrent_id=${torrentId}&file_id=${fileId}`, {}, 5000);
+  if (out?.success !== true || typeof out.data !== "string") throw new Error("torbox link unavailable");
+  return out.data;
 }
 // Checks a bare key with the service its format belongs to; returns "torbox" / "realdebrid" or null.
 export async function debridKeyValid(fetchImpl, key) {
