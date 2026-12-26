@@ -179,3 +179,25 @@ test("with the user's Gemini key, an English subtitle is translated once, listed
     assert.equal(geminiCalls, 1);
   });
 });
+
+test("a translation that isn't ready yet gives the player a notice, then the real subtitle once it is cached", async () => {
+  const { releaseConfig, seal } = await import("../src/release.js");
+  const SECRET = "m".repeat(32), gemini = "AIza" + "x".repeat(35), english = "1\n00:00:01,000 --> 00:00:02,000\nHello\n";
+  let calls = 0;
+  const fakeFetch = async (url, opts) => {
+    if (!String(url).includes("generativelanguage")) throw new Error("unexpected fetch");
+    if (++calls === 1) return Response.json({ error: { code: 429, details: [{ retryDelay: "1s" }] } }, { status: 429 });
+    const rows = JSON.parse(JSON.parse(opts.body).contents[0].parts[0].text);
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(rows.map(r => ({ i: r.i, t: "שלום" }))) }] } }] });
+  };
+  const app = createApp({ mtWaitMs: 50, cache: new MemoryCache(), fetch: fakeFetch, env: { HINT_WAIT_MS: "0", AI_VERIFY: "false", RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "http://x" }, providers: { osv3: { english: async () => [{ id: "55", release: "Show.WEB" }], download: async () => english } } });
+  const cfg = seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", g: gemini });
+  await withServer(app, async base => {
+    const [row] = (await (await fetch(`${base}/u/${cfg}/subtitles/series/tt1:1:1/filename=a.mkv.json`)).json()).subtitles;
+    const first = await fetch(`${base}${new URL(row.url).pathname}`);
+    assert.equal(first.status, 200); assert.match(await first.text(), /בהכנה/, "a rate-limited first try is waited out, not shown as nothing");
+    await new Promise(r => setTimeout(r, 1300));
+    assert.match(await (await fetch(`${base}${new URL(row.url).pathname}`)).text(), /שלום/);
+    assert.equal(calls, 2);
+  });
+});
