@@ -7,9 +7,9 @@ const comet = cfg => `https://comet.example.org/${Buffer.from(JSON.stringify(cfg
 
 test("reads a TorBox key from a Comet link and prefers Torrentio when both exist", () => {
   assert.equal(cometDebridKey(comet({ debridService: "torbox", debridApiKey: TB })), TB);
-  assert.equal(findTorrentioDebrid([{ transportUrl: comet({ debridService: "torbox", debridApiKey: TB }) }]), `https://torrentio.strem.fun/torbox=${TB}`);
+  assert.deepEqual(findTorrentioDebrid([{ transportUrl: comet({ debridService: "torbox", debridApiKey: TB }) }]), { torrentio: `https://torrentio.strem.fun/torbox=${TB}`, from: "comet" });
   const torrentio = `https://torrentio.strem.fun/sort=qualitysize|torbox=${TB}/manifest.json`;
-  assert.equal(findTorrentioDebrid([{ transportUrl: comet({ debridService: "torbox", debridApiKey: TB }) }, { transportUrl: torrentio }]), torrentio.replace("/manifest.json", ""));
+  assert.deepEqual(findTorrentioDebrid([{ transportUrl: comet({ debridService: "torbox", debridApiKey: TB }) }, { transportUrl: torrentio }]), { torrentio: torrentio.replace("/manifest.json", ""), from: "torrentio" });
 });
 
 test("ignores Comet links without a matching debrid key", () => {

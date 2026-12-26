@@ -36,10 +36,10 @@ export function cometDebridKey(url) {
     const c = JSON.parse(Buffer.from(seg.at(-2), "base64").toString("utf8")), key = c?.debridApiKey, service = String(c?.debridService || "").toLowerCase();
     return (service === "torbox" || service === "realdebrid") && keyProvider(key) === service ? key : null; } catch { return null; }
 }
-// Torrentio first (keeps the user's own Torrentio options), then a key found in Comet, turned into a plain Torrentio config.
+// Torrentio first (keeps the user's own Torrentio options), then a key found in Comet, turned into a plain Torrentio config. `from` is shown to the user.
 export function findTorrentioDebrid(addons) {
-  for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; }
-  for (const a of addons) { const k = cometDebridKey(a?.transportUrl); if (k) return normalizeTorrentio(k); }
+  for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return { torrentio: t, from: "torrentio" }; }
+  for (const a of addons) { const k = cometDebridKey(a?.transportUrl); if (k) return { torrentio: normalizeTorrentio(k), from: "comet" }; }
   return null;
 }
 // Puts the personal descriptor where HebSync already sits (replacing plain or older personal installs), else appends it. Everything else is sent back unchanged.

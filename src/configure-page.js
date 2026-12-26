@@ -41,6 +41,7 @@ summary{cursor:pointer;color:var(--muted);padding:.5rem 0;list-style:none}
 summary::before{content:"▸ ";}details[open] summary::before{content:"▾ ";}
 .fine{color:var(--muted);font-size:.85rem;line-height:1.5;margin-top:1.5rem}
 .fine b{color:var(--text);font-weight:600}
+.setup{list-style:none;padding:0;margin:.25rem auto 1rem;text-align:left;display:inline-block}.setup li{padding:.15rem 0}.setup .on{color:var(--ok)}.setup .off{color:var(--muted)}
 .hidden{display:none}
 a{color:var(--accent2)}
 </style>
@@ -49,6 +50,12 @@ a{color:var(--accent2)}
 <main>
   <div class="brand"><img class="logo" src="/logo.png" alt=""><h1>HebSync</h1></div>
   <p class="tag">Hebrew subtitles timed to the exact file you're playing, TorBox and Real-Debrid streams included.<span>כתוביות בעברית, מסונכרנות בדיוק לקובץ שאתם צופים בו</span></p>
+
+  <section class="card hidden" id="current">
+    <h2>Your current install</h2>
+    <ul class="setup" id="current-setup"></ul>
+    <p>To change something, connect again below. The new setup replaces this one.</p>
+  </section>
 
   <section class="card" id="step-start">
     <h2>Connect your Stremio</h2>
@@ -84,6 +91,7 @@ a{color:var(--accent2)}
   <section class="card hidden done" id="step-done">
     <div class="check">✓</div>
     <h2 id="done-title">HebSync is in your Stremio</h2>
+    <ul class="setup" id="done-setup"></ul>
     <p id="done-account" class="hidden"></p>
     <p id="done-text">Restart Stremio or reopen Addons. Play a stream marked HebSync and the Hebrew subtitle is already timed to that file.</p>
   </section>
@@ -104,20 +112,28 @@ a{color:var(--accent2)}
     <div class="err hidden" id="manual-err"></div>
     <button class="btn ghost" id="manual-go">Get my install link</button>
     <div class="hidden" id="manual-out">
-      <p style="margin-top:1rem">This is your personal link. Your debrid settings are encrypted inside it, so don't share it.</p>
+      <ul class="setup" id="manual-setup" style="margin-top:1rem"></ul>
+      <p>This is your personal link. Your debrid settings are encrypted inside it, so don't share it.</p>
       <div class="row"><a class="btn" id="manual-install">Install in Stremio</a><button class="btn ghost" id="manual-copy">Copy link</button></div>
     </div>
   </details>
 </main>
 <script>
 const $ = id => document.getElementById(id), steps = ["step-start","step-code","step-key","step-done","step-error"];
-function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== id); $("manual").classList.toggle("hidden", id === "step-done"); }
+function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== id); $("manual").classList.toggle("hidden", id === "step-done"); if (id === "step-done") $("current").classList.add("hidden"); }
 function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("hidden", !text); }
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
 function mtBody(){ const g = $("gemini").value.trim(); return g ? { gemini: g } : {}; }
 const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.";
+const FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted" };
+function setupList(el, s){
+  const items = [[true, (s.debrid === "torbox" ? "TorBox" : "Real-Debrid") + " key" + (FROM[s.from] ? ", " + FROM[s.from] : "")],
+    s.translation ? [true, "Translation on, your Gemini key works"] : [false, "Translation off, no Gemini key added"]];
+  $(el).replaceChildren(...items.map(([on, text]) => { const li = document.createElement("li"); li.className = on ? "on" : "off"; li.textContent = (on ? "✓ " : "– ") + text; return li; }));
+}
+{ const q = new URLSearchParams(location.search), c = q.get("current"); if (c === "torbox" || c === "realdebrid") { setupList("current-setup", { debrid: c, translation: q.get("mt") === "1" }); $("current").classList.remove("hidden"); } }
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
-function installed(d){ $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
+function installed(d){ if (d.setup) setupList("done-setup", d.setup); $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
 async function poll(started){
   if (Date.now() - started > 9 * 60 * 1000) return fail("The approval code expired. Start again.");
@@ -148,7 +164,7 @@ $("manual-go").onclick = async () => {
   const d = await post("/api/manual", { torrentio: $("manual-in").value.trim(), ...mtBody() });
   if (d.status === "bad_gemini") { $("gemini").focus(); return err("manual-err", MT_BAD); }
   if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
-  $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
+  if (d.setup) setupList("manual-setup", d.setup); $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };
 $("manual-copy").onclick = async e => { try { await navigator.clipboard.writeText(e.target.dataset.url); e.target.textContent = "Copied"; } catch { prompt("Copy your link:", e.target.dataset.url); } };
 </script>
