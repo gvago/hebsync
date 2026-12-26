@@ -30,7 +30,18 @@ export async function linkRead(fetchImpl, code) {
 export async function getAddons(fetchImpl, authKey) { const r = await api(fetchImpl, "addonCollectionGet", { type: "AddonCollectionGet", authKey, update: true }); if (!Array.isArray(r.addons)) throw new Error("stremio addons unavailable"); return r.addons; }
 // Masked e-mail of the approving account, so a wrong-account approval is visible ("gu…@gmail.com").
 export async function accountHint(fetchImpl, authKey) { try { const u = await api(fetchImpl, "getUser", { type: "GetUser", authKey }), m = /^([^@]{1,2})[^@]*@(.+)$/.exec(u?.email || ""); return m ? `${m[1]}…@${m[2]}` : null; } catch { return null; } }
-export function findTorrentioDebrid(addons) { for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; } return null; }
+// Comet keeps its config as base64 JSON in the manifest path; MediaFusion and AIOStreams encrypt theirs, so only Comet can be read.
+export function cometDebridKey(url) {
+  try { const u = new URL(String(url || "")); if (u.protocol !== "https:") return null; const seg = u.pathname.split("/").filter(Boolean); if (seg.at(-1) !== "manifest.json" || seg.length < 2) return null;
+    const c = JSON.parse(Buffer.from(seg.at(-2), "base64").toString("utf8")), key = c?.debridApiKey, service = String(c?.debridService || "").toLowerCase();
+    return (service === "torbox" || service === "realdebrid") && keyProvider(key) === service ? key : null; } catch { return null; }
+}
+// Torrentio first (keeps the user's own Torrentio options), then a key found in Comet, turned into a plain Torrentio config.
+export function findTorrentioDebrid(addons) {
+  for (const a of addons) { const t = normalizeTorrentio(a?.transportUrl); if (t) return t; }
+  for (const a of addons) { const k = cometDebridKey(a?.transportUrl); if (k) return normalizeTorrentio(k); }
+  return null;
+}
 // Puts the personal descriptor where HebSync already sits (replacing plain or older personal installs), else appends it. Everything else is sent back unchanged.
 export async function installPersonal(fetchImpl, authKey, addons, descriptor) {
   const id = descriptor.manifest.id, at = addons.findIndex(a => a?.manifest?.id === id), next = addons.filter((a, i) => a?.manifest?.id !== id || i === at).map(a => a?.manifest?.id === id ? descriptor : a);

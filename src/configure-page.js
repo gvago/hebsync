@@ -48,14 +48,14 @@ a{color:var(--accent2)}
 <body>
 <main>
   <div class="brand"><img class="logo" src="/logo.png" alt=""><h1>HebSync</h1></div>
-  <p class="tag">Hebrew subtitles, retimed to the exact file you play — including your TorBox and Real-Debrid streams.<span>כתוביות בעברית, מסונכרנות בדיוק לקובץ שאתם צופים בו</span></p>
+  <p class="tag">Hebrew subtitles timed to the exact file you're playing, TorBox and Real-Debrid streams included.<span>כתוביות בעברית, מסונכרנות בדיוק לקובץ שאתם צופים בו</span></p>
 
   <section class="card" id="step-start">
     <h2>Connect your Stremio</h2>
-    <p>One step. HebSync finds your Torrentio TorBox or Real-Debrid setup and adds itself to your Stremio — no keys to copy.</p>
+    <p>Sign in once through Stremio and HebSync sets itself up. It takes the TorBox or Real-Debrid key from the Torrentio or Comet addon you already have, so there's nothing to copy. That key is how HebSync opens the file you're watching and times the Hebrew to it.</p>
     <div class="mt" id="mt-box">
-      <h3>🤖 Translation (optional)</h3>
-      <p>No Hebrew subtitle for something? Add your own free Gemini API key and HebSync translates the English subtitle to Hebrew, listed last as "🤖 תרגום מכונה". Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a>. It's an API key, not a password, and you can revoke it there any time.</p>
+      <h3>Translation (optional)</h3>
+      <p>When a title has no Hebrew subtitle, HebSync can translate the English one with Gemini. You need your own Gemini API key, which is free from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (Get API key). The translation shows up last in the list as "🤖 תרגום מכונה". It's a key, not your Google password, and you can revoke it there whenever you want.</p>
       <label for="gemini">Gemini API key</label>
       <input id="gemini" autocomplete="off" spellcheck="false" placeholder="AIza… or AQ.…">
     </div>
@@ -65,16 +65,16 @@ a{color:var(--accent2)}
 
   <section class="card hidden" id="step-code">
     <h2>Approve on Stremio</h2>
-    <p>Open this link on any device signed in to <b>the Stremio account you watch on</b> — the one on your TV. Stremio will say <b>“Remote login to new device succeeded”</b>: that's the approval, nothing to click. HebSync then adds itself to that account within a few seconds — you don't need to come back here. Restart Stremio to see it.</p>
+    <p>Open this link on a device that's signed in to <b>the Stremio account you actually watch on</b>, probably the one on your TV. Stremio will say <b>"Remote login to new device succeeded"</b>. That's the approval; there's no button to press. A few seconds later HebSync adds itself to that account, and you don't have to come back here. Restart Stremio to see it.</p>
     <div class="code" id="code"></div>
     <img class="qr" id="qr" alt="QR code for the Stremio approval link">
     <a class="btn" id="link" target="_blank" rel="noopener">Open link.stremio.com</a>
-    <div class="wait"><div class="spin"></div><span id="wait-text">Waiting for Stremio… you can leave this page</span></div>
+    <div class="wait"><div class="spin"></div><span id="wait-text">Waiting for Stremio. You can leave this page.</span></div>
   </section>
 
   <section class="card hidden" id="step-key">
     <h2>Add your debrid key</h2>
-    <p>You're connected, but there's no Torrentio TorBox or Real-Debrid addon in your Stremio to take the key from. Paste your key — <a href="https://torbox.app/settings" target="_blank" rel="noopener">TorBox: Settings → API Key</a>, or <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener">Real-Debrid: API token</a>.</p>
+    <p>You're connected, but none of your addons has a TorBox or Real-Debrid key HebSync can read. It checks Torrentio and Comet; MediaFusion and AIOStreams encrypt theirs. Paste the key here. TorBox has it under <a href="https://torbox.app/settings" target="_blank" rel="noopener">Settings → API Key</a>, Real-Debrid under <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener">API token</a>.</p>
     <label for="tbkey">TorBox API key or Real-Debrid API token</label>
     <input id="tbkey" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
     <div class="err hidden" id="key-err"></div>
@@ -85,7 +85,7 @@ a{color:var(--accent2)}
     <div class="check">✓</div>
     <h2 id="done-title">HebSync is in your Stremio</h2>
     <p id="done-account" class="hidden"></p>
-    <p id="done-text">Restart Stremio, or reopen Addons, to see it. Pick a stream marked HebSync and the Hebrew subtitle is already synced to that file.</p>
+    <p id="done-text">Restart Stremio or reopen Addons. Play a stream marked HebSync and the Hebrew subtitle is already timed to that file.</p>
   </section>
 
   <section class="card hidden" id="step-error">
@@ -94,20 +94,20 @@ a{color:var(--accent2)}
     <button class="btn ghost" id="retry">Try again</button>
   </section>
 
+
+  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. It uses the Stremio sign-in once to update your addon list and then throws it away. Your debrid key, and your Gemini key if you added one, are stored only inside your encrypted personal addon link. The server doesn't keep a copy.</p>
   <details class="card" id="manual">
-    <summary>Prefer to do it manually?</summary>
-    <p>Paste your Torrentio addon URL (it contains <code>torbox=</code> or <code>realdebrid=</code>) or a TorBox / Real-Debrid key, and install the link yourself.</p>
+    <summary>Can't use Connect? Set it up by hand</summary>
+    <p>You only need this if Connect didn't work for you. Paste your Torrentio link (it has <code>torbox=</code> or <code>realdebrid=</code> in it) or your TorBox / Real-Debrid key, and you'll get a link to install yourself.</p>
     <label for="manual-in">Torrentio URL or debrid key</label>
     <input id="manual-in" autocomplete="off" spellcheck="false" placeholder="https://torrentio.strem.fun/…torbox=…/manifest.json">
     <div class="err hidden" id="manual-err"></div>
     <button class="btn ghost" id="manual-go">Get my install link</button>
     <div class="hidden" id="manual-out">
-      <p style="margin-top:1rem">Your personal link — it holds your debrid config, encrypted. Don't share it.</p>
+      <p style="margin-top:1rem">This is your personal link. Your debrid settings are encrypted inside it, so don't share it.</p>
       <div class="row"><a class="btn" id="manual-install">Install in Stremio</a><button class="btn ghost" id="manual-copy">Copy link</button></div>
     </div>
   </details>
-
-  <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. The Stremio sign-in is used once to update your addon list, then discarded. Your debrid key, and your Gemini key if you add one, live only inside your encrypted personal addon link; the server keeps no copy.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id), steps = ["step-start","step-code","step-key","step-done","step-error"];
