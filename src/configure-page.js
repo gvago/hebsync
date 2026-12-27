@@ -54,7 +54,7 @@ a{color:var(--accent2)}
   <section class="card hidden" id="current">
     <h2>Your current install</h2>
     <ul class="setup" id="current-setup"></ul>
-    <p>To change something, connect again below. The new setup replaces this one.</p>
+    <p>To change something, connect again below. HebSync updates itself in your Stremio, so you don't need to reinstall. Restart Stremio afterwards.</p>
   </section>
 
   <section class="card" id="step-start">
@@ -74,6 +74,7 @@ a{color:var(--accent2)}
     </div>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
+    <p class="fine"><b>Already using HebSync?</b> You can come back here any time to add or change a key. Connecting again updates the HebSync you have, so there's nothing to uninstall or reinstall. Restart Stremio afterwards.</p>
   </section>
 
   <section class="card hidden" id="step-code">
@@ -119,7 +120,7 @@ a{color:var(--accent2)}
     <button class="btn ghost" id="manual-go">Get my install link</button>
     <div class="hidden" id="manual-out">
       <ul class="setup" id="manual-setup" style="margin-top:1rem"></ul>
-      <p>This is your personal link. Your debrid settings are encrypted inside it, so don't share it.</p>
+      <p>This is your personal link. Your debrid settings are encrypted inside it, so don't share it. Installing it replaces the HebSync you have now; you don't need to remove it first.</p>
       <div class="row"><a class="btn" id="manual-install">Install in Stremio</a><button class="btn ghost" id="manual-copy">Copy link</button></div>
     </div>
   </details>
