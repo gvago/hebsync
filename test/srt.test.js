@@ -57,7 +57,7 @@ test("right-to-left fixes leave what the file does not prove alone, and stay fas
   assert.equal(fixRtl([{ text: "שלום \u2066ABC!\u2069 לך." }])[0].text, "\u202bשלום \u2066ABC!\u2069 לך.", "an isolated English phrase keeps its marks");
   const start = Date.now();
   fixRtl([{ text: "א" + " .".repeat(32000) + "ב" }, { text: " .".repeat(32000) + "א" + " -".repeat(32000) }]);
-  assert.ok(Date.now() - start < 500, "a long run of punctuation is scanned once, not backtracked");
+  assert.ok(Date.now() - start < 5000, "a long run of punctuation is scanned once, not backtracked"); // a few ms when linear; the backtracking split took over a minute here, so the margin cannot flake
 });
 
 test("curly quotes are mirrored with the line, and a private-use glyph in the text survives", () => {
