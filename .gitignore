@@ -3,3 +3,9 @@ node_modules/
 .env
 .DS_Store
 *.bak*
+
+# Local agent notes, never committed
+AGENTS.md
+CLAUDE.md
+DECISIONS.md
+.agents/
