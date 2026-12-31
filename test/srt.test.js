@@ -51,8 +51,9 @@ test("a logical file keeps its lines, and a stray dash or reversed line in it is
 });
 
 test("right-to-left fixes leave what the file does not prove alone, and stay fast on hostile lines", () => {
-  const mixed = [".א", ".ב", "ג.", "...אבל למה", "אני לא יודע..."];
-  assert.deepEqual(rtl(mixed).slice(-2), ["...אבל למה", "אני לא יודע..."], "an ellipsis in a mixed file can open or close a line, so it stays");
+  assert.deepEqual(rtl([".א", "ב.", "...אבל למה", "אני לא יודע..."]).slice(-2), ["...אבל למה", "אני לא יודע..."], "an ellipsis in an evenly mixed file can open or close a line, so it stays");
+  assert.deepEqual(rtl([".א", ".ב", "ג.", "...לצוד דברים", "אני לא יודע..."]).slice(-2), ["לצוד דברים...", "אני לא יודע..."], "a mostly reversed file closes with the leading ellipsis, and a trailing one stays");
+  assert.deepEqual(rtl([".א", ".ב", "<i>- בפרקים הקודמים -</i>", "- עוקב -", "- ?מה -", "<i>- !אזהרה -</i>"]).slice(-4), ["<i>- בפרקים הקודמים -</i>", "- עוקב -", "- מה? -", "<i>- אזהרה! -</i>"], "on-screen text framed by dashes keeps both");
   assert.equal(rtl([".א", "?לָךְ"])[1], "לָךְ?", "niqqud stays on its letter");
   assert.equal(fixRtl([{ text: "שלום \u2066ABC!\u2069 לך." }])[0].text, "\u202bשלום \u2066ABC!\u2069 לך.", "an isolated English phrase keeps its marks");
   const start = Date.now();
