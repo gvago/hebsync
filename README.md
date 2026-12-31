@@ -47,7 +47,7 @@ No TorBox or Real-Debrid: a user can still connect with only a Gemini or SubDL k
 - `SERVE_TIMEOUT_MS`: hard alignment timeout, default 1800 ms
 - `RATE_BURST`, `RATE_PER_MINUTE`: per-IP token bucket settings for subtitle work; files already in the cache don't count
 - `STATS_DIR`: daily usage counts, one JSON file per UTC day (no titles, keys or IPs), default `CACHE_DIR/stats`. Today's counts are also in `/health`
-- `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT` (optional): a Telegram bot and chat for alerts when a shared source starts refusing HebSync, stops answering, or OpenSubtitles runs out for the day. At most one message per problem every 6 hours
+- `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT`, `ALERT_TELEGRAM_THREAD` (optional): a Telegram bot, chat and forum topic for alerts when a shared source starts refusing HebSync, stops answering, or OpenSubtitles runs out for the day. At most one message per problem every 6 hours
 - `KTUVIT_ENABLED`: exposes the current no-result stub when `true`
 
 ### Release-bound sync (any user, their own TorBox)
