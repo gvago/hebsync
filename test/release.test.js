@@ -212,8 +212,8 @@ function fakeStremio({ addons, approveAfter = 1, torboxKeys = [] }) {
   return { fetchImpl, state };
 }
 const desc = (id, transportUrl, name = id) => ({ transportUrl, transportName: "http", manifest: { id, name, version: "1" }, flags: {} });
-async function connect(base, post) {
-  const start = await (await post("/api/link/start", {})).json();
+async function connect(base, post, body = {}) {
+  const start = await (await post("/api/link/start", body)).json();
   assert.equal(start.code, "AB12"); assert.ok(!JSON.stringify(start).includes("AUTHKEY"));
   let d; for (let i = 0; i < 100; i++) { d = await (await post("/api/link/poll", { session: start.session })).json(); if (d.status !== "pending") break; await new Promise(r => setTimeout(r, 20)); }
   return d;
@@ -232,7 +232,7 @@ test("connect finds the user's Torrentio TorBox addon and replaces plain HebSync
     const personal = await (await fetch(`${base}${localPath(after[1].transportUrl)}`)).json(); assert.equal(personal.id, "org.hebsync");
     assert.match(personal.description, /TorBox key ✓, translation off/); assert.equal(after[1].manifest.description, personal.description);
     const cfg = await fetch(`${base}${localPath(after[1].transportUrl).replace("manifest.json", "configure")}`, { redirect: "manual" });
-    assert.equal(cfg.headers.get("location"), "/configure?current=torbox&mt=0&sd=0");
+    assert.equal(cfg.headers.get("location"), "/configure?current=torbox&mt=0&sd=0&keep=" + encodeURIComponent(after[1].transportUrl.split("/u/")[1].split("/")[0]));
   });
 });
 test("connect without a Torrentio debrid addon asks for a key, checks it with its service, then installs", async () => {
@@ -376,6 +376,29 @@ test("without TorBox or Real-Debrid, a Gemini or SubDL key still makes a persona
     assert.match(row.url, /\/ru\//);
     const served = await fetch(`${base}${new URL(row.url).pathname}`, { redirect: "manual" });
     assert.equal(served.status, 302, "no debrid file to match, so it goes to the reference path"); assert.match(served.headers.get("location"), /\/fix\/.*\/subdl\/1-2\.srt/);
-    const redirect = await fetch(`${base}/u/${cfg}/configure`, { redirect: "manual" }); assert.equal(redirect.headers.get("location"), "/configure?current=none&mt=0&sd=1");
+    const redirect = await fetch(`${base}/u/${cfg}/configure`, { redirect: "manual" }); assert.equal(redirect.headers.get("location"), "/configure?current=none&mt=0&sd=1&keep=" + cfg);
   });
+});
+
+test("reconnecting from an install keeps the keys left empty", async () => {
+  const gemini = "AIza" + "g".repeat(35), subdl = "s".repeat(32), cfg = seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", g: gemini });
+  const app = createApp({ cache: new MemoryCache(), fetch: async (url, opts) => String(url).startsWith("https://api.subdl.com/api/v2/me") ? new Response("{}", { status: 200 }) : globalThis.fetch(url, opts), env: { RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "https://hebsync.example", RATE_BURST: "100" }, providers: {} });
+  await withServer(app, async base => {
+    const redirect = (await fetch(`${base}/u/${cfg}/configure`, { redirect: "manual" })).headers.get("location");
+    const keep = new URLSearchParams(redirect.split("?")[1]).get("keep"); assert.equal(keep, cfg);
+    const ok = await (await fetch(`${base}/api/manual`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subdl, keep }) })).json();
+    assert.deepEqual(ok.setup, { debrid: "torbox", translation: true, subdl: true }, "Gemini key and debrid kept, SubDL added");
+  });
+});
+
+test("Connect keeps saved keys only for the account that already has that install", async () => {
+  const gemini = "AIza" + "g".repeat(35), cfg = seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", g: gemini });
+  for (const [has, translation] of [[true, true], [false, false]]) {
+    const addons = [desc("com.stremio.torrentio.addon", "https://torrentio.strem.fun/torbox=USERKEY0123456789abcdef/manifest.json"), ...(has ? [desc("org.hebsync", `https://hebsync.example/u/${cfg}/manifest.json`)] : [])];
+    const fake = fakeStremio({ addons }), { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch: fake.fetchImpl });
+    await withServer(app, async base => {
+      const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      assert.equal((await connect(base, post, { keep: cfg })).setup.translation, translation);
+    });
+  }
 });

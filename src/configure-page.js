@@ -54,7 +54,7 @@ a{color:var(--accent2)}
   <section class="card hidden" id="current">
     <h2>Your current install</h2>
     <ul class="setup" id="current-setup"></ul>
-    <p>To change something, connect again below. HebSync updates itself in your Stremio, so you don't need to reinstall. Restart Stremio afterwards.</p>
+    <p>To change something, connect again below. Keys you leave empty stay as they are. HebSync updates itself in your Stremio, so you don't need to reinstall. Restart Stremio afterwards.</p>
   </section>
 
   <section class="card" id="step-start">
@@ -131,9 +131,10 @@ const $ = id => document.getElementById(id), steps = ["step-start","step-code","
 function show(id){ for (const s of steps) $(s).classList.toggle("hidden", s !== id); $("manual").classList.toggle("hidden", id === "step-done"); if (id === "step-done") $("current").classList.add("hidden"); }
 function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("hidden", !text); }
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
-function mtBody(){ const g = $("gemini").value.trim(), d = $("subdl").value.trim(); return { ...(g ? { gemini: g } : {}), ...(d ? { subdl: d } : {}) }; }
+const KQ = new URLSearchParams(location.search), store = (() => { try { return window.sessionStorage; } catch { return null; } })(), KEEP = KQ.get("keep") || (KQ.get("current") ? store?.getItem("hs-keep") : null); if (KQ.get("keep")) { try { store?.setItem("hs-keep", KEEP); } catch {} history.replaceState(null, "", location.pathname + location.search.replace(/[?&]keep=[^&]*/, "")); } // the sealed install link, kept for this tab only, so a reload still keeps the saved keys
+function mtBody(){ const g = $("gemini").value.trim(), d = $("subdl").value.trim(); return { ...(g ? { gemini: g } : {}), ...(d ? { subdl: d } : {}), ...(KEEP ? { keep: KEEP } : {}) }; }
 const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.", SD_BAD = "SubDL didn't accept that key. Check it, or clear it to continue without SubDL.";
-const DEBRID = { torbox: "TorBox", realdebrid: "Real-Debrid" }, FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted" };
+const DEBRID = { torbox: "TorBox", realdebrid: "Real-Debrid" }, FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted", kept: "your saved key" };
 function setupList(el, s){
   const items = [DEBRID[s.debrid] ? [true, DEBRID[s.debrid] + " key" + (FROM[s.from] ? ", " + FROM[s.from] : "")] : [false, "No TorBox or Real-Debrid, so subtitles are timed against a matching English subtitle"],
     s.translation ? [true, "Translation on, your Gemini key works"] : [false, "Translation off, no Gemini key added"],
