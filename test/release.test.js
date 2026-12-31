@@ -116,11 +116,11 @@ const SECRET = "k".repeat(32);
 class MemoryCache { constructor() { this.map = new Map(); } async get(k) { return this.map.get(k) ?? null; } async set(k, v) { this.map.set(k, v); } }
 async function withServer(app, fn) { const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r)); try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { await new Promise(r => server.close(r)); } }
 const streamFor = (h, i, filename) => ({ name: "Torrentio\n4k", title: filename, url: `https://torrentio.strem.fun/resolve/torbox/SECRETKEY0123456789abcdef/${h}/null/${i}/${filename}`, behaviorHints: { bingeGroup: `torrentio|${h}`, filename } });
-function releaseApp({ files, streams, subs, reference = null, env = {}, net: netOpts = {}, extraFetch }) {
+function releaseApp({ files, streams, subs, reference = null, env = {}, net: netOpts = {}, extraFetch, providers = {} }) {
   const net = fakeNet({ files, streams, ...netOpts }), refCalls = [];
   const realFetch = globalThis.fetch, appFetch = async (url, opts) => new URL(url).hostname === "127.0.0.1" ? realFetch(url, opts) : (extraFetch && await extraFetch(url, opts)) || net.fetchImpl(url, opts);
   const app = createApp({ cache: new MemoryCache(), fetch: appFetch, env: { RELEASE_SYNC_SECRET: SECRET, RELEASE_SYNC_HOSTS: "tb.example", LINK_POLL_MS: "20", PUBLIC_BASE_URL: "https://hebsync.example", AI_VERIFY: "false", RATE_BURST: "100", ...env },
-    providers: { wizdom: { search: async () => Object.keys(subs).map(id => ({ id, release: "Sweetpea S02E04 NOW WEB-DL", provider: "wizdom" })), download: async id => subs[id] }, opensubtitles: { search: async () => [], reference: async ctx => { refCalls.push(ctx); return reference; }, download: async () => "" } } });
+    providers: { wizdom: { search: async () => Object.keys(subs).map(id => ({ id, release: "Sweetpea S02E04 NOW WEB-DL", provider: "wizdom" })), download: async id => subs[id] }, opensubtitles: { search: async () => [], reference: async ctx => { refCalls.push(ctx); return reference; }, download: async () => "" }, ...providers } });
   return { app, net, refCalls };
 }
 const localPath = url => url.replace("https://hebsync.example", "");
@@ -401,4 +401,28 @@ test("Connect keeps saved keys only for the account that already has that instal
       assert.equal((await connect(base, post, { keep: cfg })).setup.translation, translation);
     });
   }
+});
+
+// Dune: Part Three, 2026-12-31: the first English file listed was timed to another release, so the translation made from it, and the Hebrew files checked against it, were served as synced.
+const sameTiming = (cues, text) => hebrewSrt(cues, [0], []).replaceAll("שורה", text);
+const osv3With = files => ({ search: async () => [], english: async () => Object.keys(files).map(id => ({ id, release: "Movie", provider: "osv3" })), download: async id => files[id] });
+const mtFetch = async (url, opts) => { if (!String(url).includes("generativelanguage")) return null; const rows = JSON.parse(JSON.parse(opts.body).contents[0].parts[0].text); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(rows.map(x => ({ i: x.i, t: x.t.replace("right", "נכון").replace("wrong", "שגוי") }))) }] } }] }); };
+const movieRef = () => signRef(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", h: hashA, i: 3, type: "movie", id: "tt31378509", gemini: "AIza" + "x".repeat(35) });
+
+test("a translation is made from the English subtitle that fits the playing file, not just the first one listed", async () => {
+  const eng = englishCues(400, 1), other = englishCues(400, 5);
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: {}, extraFetch: mtFetch, providers: { osv3: osv3With({ 1: sameTiming(other, "wrong"), 2: sameTiming(eng, "right") }) } });
+  await withServer(app, async base => {
+    const res = await fetch(`${base}/rs/${movieRef()}/mt/osv3.1.srt`), text = await res.text();
+    assert.equal(res.headers.get("x-hebsync-method"), "index", text.slice(0, 200));
+    assert.match(text, /נכון/); assert.doesNotMatch(text, /שגוי/);
+  });
+});
+
+test("an English reference that contradicts the file's own timing never marks a subtitle as synced", async () => {
+  const eng = englishCues(400, 1), other = englishCues(400, 5), wrong = sameTiming(other, "wrong");
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: hebrewSrt(other, [0], []) }, extraFetch: mtFetch, providers: { osv3: osv3With({ 1: wrong }) } });
+  await withServer(app, async base => {
+    for (const path of ["wizdom/42", "mt/osv3.1"]) { const res = await fetch(`${base}/rs/${movieRef()}/${path}.srt`); assert.match(await res.text(), /HebSync: לא סונכרן/, path); assert.equal(res.headers.get("x-hebsync-status"), "unsynced", path); }
+  });
 });
