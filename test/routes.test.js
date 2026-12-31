@@ -219,3 +219,13 @@ test("translation falls back to the episode's other English subtitle when the li
     assert.match(await (await fetch(`${base}${new URL(row.url).pathname}`)).text(), /שלום/, "SubDL's English was translated instead");
   });
 });
+
+test("Ktuvit is not asked, or cached as empty, when the player sends no filename", async () => {
+  let asked = 0; const none = { search: async () => [] };
+  const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false" }, providers: { opensubtitles: none, wizdom: none, ktuvit: { search: async () => { asked++; return [{ id: "a".repeat(64), release: "Movie" }]; } } } });
+  const server = app.listen(0); await new Promise(r => server.once("listening", r)); const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await (await fetch(`${base}/subtitles/movie/tt0000001.json`)).json()).subtitles.length, 0); assert.equal(asked, 0);
+    assert.equal((await (await fetch(`${base}/subtitles/movie/tt0000001/filename=Movie.2020.mkv.json`)).json()).subtitles.length, 1);
+  } finally { server.close(); }
+});

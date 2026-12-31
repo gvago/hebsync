@@ -6,7 +6,7 @@ Hebrew subtitles for Stremio, retimed to the exact file you play.
 
 Most Hebrew subtitles are timed for one release, and the one you're playing often differs: a few seconds off, or drifting after every ad break. HebSync collects Hebrew subtitles from Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles catalog and SubDL, and retimes each one to your file:
 
-- **With TorBox or Real-Debrid (via Torrentio):** HebSync reads the English subtitle timing embedded in the exact file you're playing (a few hundred KB of its index, never the video) and retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
+- **With TorBox or Real-Debrid (via Torrentio):** HebSync reads the timing of a subtitle track embedded in the exact file (English if there is one, otherwise any language) you're playing (a few hundred KB of its index, never the video) and retimes the Hebrew subtitle in segments, so cuts around ad breaks line up too.
 - **Without debrid:** it aligns against an English subtitle for the same title.
 
 Every subtitle also gets correct right-to-left punctuation and is cleaned of credit and advert lines. With your own free Gemini API key, HebSync can translate the English subtitle to Hebrew when no Hebrew one exists.
@@ -74,7 +74,7 @@ HebSync sends an identifying User-Agent. Operators must obtain their own OpenSub
 ## Known v1 limitations
 
 - A selected subtitle is aligned only against its own request. Failed gates return that same subtitle unmodified and mark the response filename with `[unsynced]`. When the sync simply needs longer than the serve timeout, the subtitle says so and asks to pick it again in a minute; the sync keeps running and is cached.
-- Piecewise alignment for mid-file cut changes runs on the release-bound path (MKV files whose English text track is in `Cues`), and on the regular path only when OpenSubtitles matched the English reference to the exact file by hash.
+- Piecewise alignment for mid-file cut changes runs on the release-bound path (MKV files with a text subtitle track, in any language, in `Cues`), and on the regular path only when OpenSubtitles matched the English reference to the exact file by hash.
 - No translation or subtitle generation.
 - Hebrew is the only target language and is a single code constant.
 - Ktuvit authentication and downloads are not implemented.
