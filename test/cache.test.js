@@ -20,3 +20,7 @@ test("A2 failed in-flight work is finally deleted", async () => {
   const map = new Map(); await assert.rejects(deduplicate(map, "x", async () => { throw new Error("no"); }));
   assert.equal(map.size, 0); assert.equal(await deduplicate(map, "x", async () => "yes"), "yes");
 });
+test("the same key can be saved twice at the same moment", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises"), { tmpdir } = await import("node:os"), dir = await mkdtemp(`${tmpdir()}/hebsync-`), cache = new FileCache(dir);
+  await Promise.all(Array.from({ length: 20 }, () => cache.set("abc", "x", 1000))); assert.equal(await cache.get("abc"), "x"); await rm(dir, { recursive: true });
+});
