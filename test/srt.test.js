@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import iconv from "iconv-lite";
-import { decodeSubtitle, parseSrt, serializeSrt, transformCues } from "../src/srt.js";
+import { decodeSubtitle, fixRtl, parseSrt, serializeSrt, transformCues } from "../src/srt.js";
 
 test("parses BOM CRLF missing indices and overlapping cues", () => {
   const text = "\uFEFF00:00:01,000 --> 00:00:03,000\r\nhello\r\n\r\n2\r\n00:00:02,500 --> 00:00:04,000\r\nworld";
@@ -34,4 +34,18 @@ test("transforms timing while preserving cue text and clamps negatives", () => {
   const output = serializeSrt(transformCues(cues, 1, -500));
   assert.match(output, /00:00:00,000 --> 00:00:00,300/);
   assert.match(output, /אבג\nDEF/);
+});
+
+const rtl = lines => fixRtl(lines.map(text => ({ text }))).map(c => c.text.replaceAll("\u202b", ""));
+
+test("a pre-reversed file gets every sign back on the side it is read on", () => {
+  const stored = [".שלום לך", ".מה נשמע", "!יופי", "?על מה אתה מדבר -", "?על מה אתה מדבר-", "- ?באמת", "על מה אתה מדבר -", "?אבל למה...", "...אני לא יודע", ".\"שלום\"", ".(צוחק)", "!?מה", "<i>.לא יודע -</i>", "{\\an8}?מי שם -", "♪ שיר יפה ♪", ".לא יודע -\n.גם אני לא -", "Hello."];
+  assert.deepEqual(rtl(stored), ["שלום לך.", "מה נשמע.", "יופי!", "- על מה אתה מדבר?", "-על מה אתה מדבר?", "- באמת?", "- על מה אתה מדבר", "...אבל למה?", "אני לא יודע...", "\"שלום\".", "(צוחק).", "מה?!", "<i>- לא יודע.</i>", "{\\an8}- מי שם?", "♪ שיר יפה ♪", "- לא יודע.\n- גם אני לא.", "Hello."]);
+});
+
+test("a logical file keeps its lines, and a stray dash or reversed line in it is put right", () => {
+  const logical = ["שלום לך.", "מה נשמע?", "יופי!", "- על מה אתה מדבר?", "...אבל למה?", "אני לא יודע...", "\"שלום\".", "- אבל אני-", "5 אנשים באו.", "<i>- לא יודע.</i>"];
+  assert.deepEqual(rtl(logical), logical);
+  assert.deepEqual(rtl([...logical, "על מה אתה מדבר? -", "?על מה אתה מדבר -"]).slice(-2), ["- על מה אתה מדבר?", "- על מה אתה מדבר?"]);
+  assert.ok(fixRtl([{ text: "\u202bשלום.\n\u200f- מה?" }])[0].text === "\u202bשלום.\n\u202b- מה?", "one mark per Hebrew line, whatever marks the source had");
 });
