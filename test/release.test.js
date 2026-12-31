@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readMkvIndex } from "../src/mkv.js";
 import { createRangeReader } from "../src/range.js";
 import { fakeStream, normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
-import { createApp } from "../src/app.js";
+import { addCredit, createApp } from "../src/app.js";
 import { parseSrt, serializeSrt } from "../src/srt.js";
 import { dropUnspoken, fillGaps, lineCoverage, retime, sameCut, textAnchors } from "../src/bridge.js";
 
@@ -159,7 +159,7 @@ test("retimes against the exact file's index, caches, and never shares results a
     const { streams } = await (await fetch(`${base}/u/${USER()}/stream/series/tt11218290:2:4.json`)).json();
     const first = await fetch(`${base}${localPath(streams[0].subtitles[0].url)}`), text = await first.text();
     assert.equal(first.headers.get("x-hebsync-method"), "index", text.slice(0, 200));
-    const out = parseSrt(text), input = parseSrt(srt);
+    const out = parseSrt(text).filter(c => !c.text.includes("HebSync add-on")), input = parseSrt(srt);
     assert.equal(out.length, input.length);
     out.forEach((c, i) => assert.equal(c.text, "\u202b" + input[i].text, "text unchanged apart from the right-to-left mark"));
     const starts = new Set(engA.map(c => c.start)); let close = 0; for (const c of out) if ([...starts].some(s => Math.abs(s - c.start) < 120)) close++;
@@ -497,11 +497,15 @@ test("the list leads with the fuller subtitle and shows two versions of the same
     assert.deepEqual(subtitles.map(x => x.id), ["hebsync-wizdom-42"]);
   });
 });
+test("the credit goes in the first quiet moment, and is left out of a crowded opening", () => {
+  const at = starts => parseSrt(addCredit(serializeSrt(starts.map(s => ({ start: s, end: s + 2000, text: "שורה" }))))).filter(c => c.text.includes("HebSync add-on")).map(c => c.start);
+  assert.deepEqual(at([46000]), [1000]); assert.deepEqual(at([2000, 5000, 20000]), [7500]); assert.deepEqual(at(Array.from({ length: 40 }, (_, i) => i * 3000)), []);
+});
 test("a fill that fails is not started again on every request", async () => {
   const eng = englishCues(400, 1), heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => i % 5 !== 2)); let searches = 0;
   const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: heb }, extraFetch: mtFetch, providers: { osv3: { ...osv3With({}), english: async () => { searches++; return []; } } } });
   await withServer(app, async base => {
-    for (let i = 0; i < 3; i++) assert.equal(parseSrt(await (await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`)).text()).length, 320);
+    for (let i = 0; i < 3; i++) assert.equal(parseSrt(await (await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`)).text()).length, 321);
     assert.equal(searches, 1);
   });
 });
