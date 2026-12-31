@@ -1,7 +1,7 @@
 // Matroska index reader: bounded HTTP range reads of SeekHead -> Info, Tracks, Cues (RFC 9559). No cluster data is read.
 const ID = { EBML: 0x1A45DFA3, DocType: 0x4282, Segment: 0x18538067, SeekHead: 0x114D9B74, Seek: 0x4DBB, SeekID: 0x53AB, SeekPosition: 0x53AC, Info: 0x1549A966, TimestampScale: 0x2AD7B1, Tracks: 0x1654AE6B, TrackEntry: 0xAE, TrackNumber: 0xD7, TrackType: 0x83, CodecID: 0x86, Language: 0x22B59C, LanguageBCP47: 0x22B59D, Name: 0x536E, FlagForced: 0x55AA, FlagHearingImpaired: 0x55AB, Cues: 0x1C53BB6B, CuePoint: 0xBB, CueTime: 0xB3, CueTrackPositions: 0xB7, CueTrack: 0xF7, CueDuration: 0xB2, Cluster: 0x1F43B675 };
 const HEAD_BYTES = 64 * 1024, MAX_ELEMENT_BYTES = 4 * 1024 * 1024, TEXT_CODECS = /^S_TEXT\/(UTF8|ASS|SSA|WEBVTT)$/;
-export const INDEX_VERSION = "mkv1";
+export const INDEX_VERSION = "mkv2";
 
 function fail(reason) { const error = new Error(reason); error.reason = reason; throw error; }
 function vint(buf, pos, keepMarker) {
@@ -42,9 +42,9 @@ export function parseTracks(buf, start, end) {
     return t;
   });
 }
-export function englishTextTracks(tracks) {
-  const english = t => /^en(-|$)/i.test(t.bcp47 || "") || (!t.bcp47 && /^(eng|en)$/i.test(t.language));
-  return tracks.filter(t => t.type === 0x11 && TEXT_CODECS.test(t.codec) && english(t) && !t.forced && !/forced/i.test(t.name));
+const english = t => /^en(-|$)/i.test(t.bcp47 || "") || (!t.bcp47 && /^(eng|en)$/i.test(t.language));
+export function textTracks(tracks) { // any language: only the times are used
+  return tracks.filter(t => t.type === 0x11 && TEXT_CODECS.test(t.codec) && !t.forced && !/forced|signs|songs/i.test(t.name));
 }
 export function parseCues(buf, start, end, scaleNs) { // Map<trackNumber, [{start,end}]> in ms
   const byTrack = new Map();
@@ -102,13 +102,13 @@ export async function readMkvIndex(reader) {
   if (found.has(ID.Info)) { const info = await element(found.get(ID.Info)); const ts = children(info.buf, info.start, info.end).find(h => h.id === ID.TimestampScale); if (ts) scaleNs = uint(info.buf, ts); }
   if (!(scaleNs > 0)) fail("malformed_index");
   const tracksEl = await element(found.get(ID.Tracks)); if (tracksEl.id !== ID.Tracks) fail("malformed_index");
-  const candidates = englishTextTracks(parseTracks(tracksEl.buf, tracksEl.start, tracksEl.end));
-  if (!candidates.length) fail("no_english_text_track");
+  const candidates = textTracks(parseTracks(tracksEl.buf, tracksEl.start, tracksEl.end));
+  if (!candidates.length) fail("no_text_track");
   const cuesEl = await element(found.get(ID.Cues)); if (cuesEl.id !== ID.Cues) fail("malformed_index");
   const byTrack = parseCues(cuesEl.buf, cuesEl.start, cuesEl.end, scaleNs);
   const sdh = t => t.hearingImpaired || /sdh|\bhi\b|hearing/i.test(t.name);
-  const ranked = candidates.map(t => ({ t, cues: byTrack.get(t.number) || [] })).filter(x => x.cues.length >= 30).sort((a, b) => Number(sdh(a.t)) - Number(sdh(b.t)) || b.cues.length - a.cues.length);
-  if (!ranked.length) fail("english_track_not_indexed");
+  const ranked = candidates.map(t => ({ t, cues: byTrack.get(t.number) || [] })).filter(x => x.cues.length >= 30).sort((a, b) => Number(english(b.t)) - Number(english(a.t)) || Number(sdh(a.t)) - Number(sdh(b.t)) || b.cues.length - a.cues.length);
+  if (!ranked.length) fail("text_track_not_indexed");
   const { t, cues } = ranked[0];
   return { size: reader.size, track: { number: t.number, language: t.bcp47 || t.language, codec: t.codec, name: t.name, sdh: sdh(t) }, cues: cues.map(c => ({ start: c.start, end: c.end })) };
 }

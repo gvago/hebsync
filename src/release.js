@@ -38,6 +38,9 @@ export function verifyRef(config, ref) {
 }
 export function fileIdentity(stream) { const m = typeof stream?.url === "string" && TORRENTIO_RESOLVE.exec(stream.url); return m ? { h: m[1].toLowerCase(), i: Number(m[2]) } : null; }
 
+// Fake uploads seen 2026-12-31 under real release-group names, all holding a "readme.mkv"; trailers are not the film either.
+export function fakeStream(stream) { const name = String(stream?.behaviorHints?.filename || ""); return /^read[ ._-]?me\b/i.test(name) || /\b(official|teaser)[ ._-]+trailer\b/i.test(name); }
+
 export async function fetchTorrentioStreams(torrentio, type, id, { fetchImpl = fetch, timeoutMs = 8000, maxBytes = 2 * 1024 * 1024 } = {}) {
   if (normalizeTorrentio(torrentio) !== torrentio) throw new Error("invalid torrentio config");
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -47,6 +50,6 @@ export async function fetchTorrentioStreams(torrentio, type, id, { fetchImpl = f
     const parts = []; let total = 0;
     for await (const part of response.body) { total += part.length; if (total > maxBytes) throw new Error("torrentio response too large"); parts.push(part); }
     const body = JSON.parse(Buffer.concat(parts).toString("utf8"));
-    return Array.isArray(body?.streams) ? body.streams.filter(s => s && typeof s === "object") : [];
+    return Array.isArray(body?.streams) ? body.streams.filter(s => s && typeof s === "object" && !fakeStream(s)) : [];
   } finally { clearTimeout(timer); }
 }

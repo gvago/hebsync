@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readMkvIndex } from "../src/mkv.js";
 import { createRangeReader } from "../src/range.js";
-import { normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
+import { fakeStream, normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
 import { createApp } from "../src/app.js";
 import { parseSrt } from "../src/srt.js";
 
@@ -64,10 +64,10 @@ test("honours TimestampScale", async () => {
   const index = await readMkvIndex(reader(net, "a-3")); assert.deepEqual(index.cues.slice(0, 3), cues.slice(0, 3));
 });
 for (const [name, opts, reason] of [
-  ["no English text track", { tracks: [{ number: 1, type: 1, codec: "V" }, { number: 11, lang: "ger" }, { number: 12, lang: "eng", codec: "S_HDMV/PGS" }] }, "no_english_text_track"],
-  ["only a forced English track", { tracks: [{ number: 11, lang: "eng", forced: true }] }, "no_english_text_track"],
+  ["no text track", { tracks: [{ number: 1, type: 1, codec: "V" }, { number: 11, lang: "ger", codec: "S_HDMV/PGS" }, { number: 12, lang: "eng", codec: "S_HDMV/PGS" }] }, "no_text_track"],
+  ["only a forced English track", { tracks: [{ number: 11, lang: "eng", forced: true }] }, "no_text_track"],
   ["missing Cues", { withCues: false }, "no_cues"],
-  ["English track not indexed", { cueTrack: 1 }, "english_track_not_indexed"],
+  ["English track not indexed", { cueTrack: 1 }, "text_track_not_indexed"],
   ["oversized Cues", { cuesSizeOverride: 64 * 1024 * 1024 }, "index_too_large"]
 ]) test(`index reader rejects ${name}`, async () => {
   const net = fakeNet({ files: { [`${hashA}-3`]: buildMkv({ cues: englishCues(40), ...opts }) } });
@@ -434,4 +434,16 @@ test("an OpenSubtitles English file that fits is translated itself, not swapped 
     const res = await fetch(`${base}/rs/${movieRef()}/mt/opensubtitles.9.srt`), text = await res.text();
     assert.equal(res.headers.get("x-hebsync-method"), "index", text.slice(0, 200)); assert.doesNotMatch(text, /שגוי/);
   });
+});
+
+test("without an English track, a built-in track in any language gives the timing", async () => {
+  const eng = englishCues(400, 1), tracks = [{ number: 1, type: 1, codec: "V" }, { number: 11, lang: "ger" }];
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng, tracks }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: hebrewSrt(eng, [3000], []) } });
+  await withServer(app, async base => { const res = await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`); await res.text(); assert.equal(res.headers.get("x-hebsync-method"), "index"); });
+});
+
+test("fake uploads and trailers are not listed as sources", () => {
+  const fake = filename => fakeStream({ behaviorHints: { filename } });
+  for (const name of ["readme.mkv", "ReadMe.mp4", "Dune Part 3  (2026) Official Teaser Trailer - Ultra HD.mov"]) assert.ok(fake(name), name);
+  for (const name of ["Dune.Part.Three.2026.HDCAM.mkv", "Trailer.Park.Boys.S01E01.mkv", "Read.My.Lips.2001.mkv", "Reading.mkv", undefined]) assert.ok(!fake(name), name);
 });
