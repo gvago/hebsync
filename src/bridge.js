@@ -39,12 +39,12 @@ export function lineCoverage(lines, cues) { return lines.length ? lines.filter(l
 // Two versions cut at the same moments are the same subtitle with different wording, also when one of them has extra lines.
 export function sameCut(a, b) { const near = (x, y) => x.filter(t => y.some(u => Math.abs(u - t) < 200)).length / Math.max(1, x.length), s = a.map(c => c.start), t = b.map(c => c.start); return Math.max(near(s, t), near(t, s)) > 0.9; }
 
-// Adds lines of `extra` where `cues` shows nothing. A line whose words already appear within 6 seconds is only timed differently, so it is left out.
+// Adds lines of `extra` where `cues` shows nothing and the playing file (`lines`) speaks. A line whose words already appear within 6 seconds is only timed differently, so it is left out.
 const hebrewWords = text => new Set((text.match(/[\u05d0-\u05ea]{2,}/g) || []));
-export function fillGaps(cues, extra) {
+export function fillGaps(cues, extra, lines = extra) {
   const added = [];
   for (const e of extra) {
-    if (!/[\u05d0-\u05ea]/.test(e.text) || shows(cues, e, -Math.min(250, (e.end - e.start) / 4))) continue;
+    if (!/[\u05d0-\u05ea]/.test(e.text) || !shows(lines, e, 300) || shows(cues, e, -Math.min(250, (e.end - e.start) / 4))) continue;
     const words = hebrewWords(e.text), near = new Set(cues.filter(c => c.start < e.end + 6000 && c.end > e.start - 6000).flatMap(c => [...hebrewWords(c.text)]));
     if ([...words].filter(w => near.has(w)).length * 2 >= words.size) continue;
     const before = Math.max(0, ...cues.filter(c => c.start <= e.start).map(c => c.end)), after = Math.min(Infinity, ...cues.filter(c => c.start > e.start).map(c => c.start)), start = Math.max(e.start, before), end = Math.min(e.end, after);

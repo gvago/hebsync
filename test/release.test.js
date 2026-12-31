@@ -497,6 +497,14 @@ test("the list leads with the fuller subtitle and shows two versions of the same
     assert.deepEqual(subtitles.map(x => x.id), ["hebsync-wizdom-42"]);
   });
 });
+test("a fill that fails is not started again on every request", async () => {
+  const eng = englishCues(400, 1), heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => i % 5 !== 2)); let searches = 0;
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: heb }, extraFetch: mtFetch, providers: { osv3: { ...osv3With({}), english: async () => { searches++; return []; } } } });
+  await withServer(app, async base => {
+    for (let i = 0; i < 3; i++) assert.equal(parseSrt(await (await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`)).text()).length, 320);
+    assert.equal(searches, 1);
+  });
+});
 test("lines the Hebrew leaves out come from the translation that fits the file", async () => {
   const eng = englishCues(400, 1), srt = (cues, text) => serializeSrt(cues.map((c, i) => ({ ...c, text: `${text} ${i}` }))), missing = i => i % 5 === 2;
   const heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => !missing(i)));
@@ -510,6 +518,7 @@ test("filling never overlaps, and skips a line that is already there at a slight
   const cues = [{ start: 1000, end: 3000, text: "שלום לכולם" }, { start: 9000, end: 11000, text: "להתראות" }];
   const { cues: out, added } = fillGaps(cues, [{ start: 4000, end: 5000, text: "שלום לכולם" }, { start: 6000, end: 9200, text: "משפט חדש" }, { start: 9100, end: 10900, text: "כבר מכוסה" }, { start: 12000, end: 13000, text: "untranslated" }]);
   assert.equal(added, 1); assert.deepEqual(out.map(c => [c.start, c.end]), [[1000, 3000], [6000, 9000], [9000, 11000]]);
+  assert.equal(fillGaps(cues, [{ start: 6000, end: 8000, text: "משפט חדש" }], cues).added, 0, "nothing is added where the file is silent");
   assert.equal(lineCoverage(cues, cues), 1); assert.equal(lineCoverage([...cues, { start: 20000, end: 21000 }], cues), 2 / 3);
   assert.ok(sameCut(cues, out)); assert.ok(!sameCut(cues, [{ start: 5000, end: 6000, text: "x" }]));
 });
