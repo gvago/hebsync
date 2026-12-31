@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readMkvIndex } from "../src/mkv.js";
 import { createRangeReader } from "../src/range.js";
 import { fakeStream, normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
-import { createApp } from "../src/app.js";
+import { addCredit, createApp } from "../src/app.js";
 import { parseSrt, serializeSrt } from "../src/srt.js";
-import { retime, textAnchors } from "../src/bridge.js";
+import { dropUnspoken, fillGaps, lineCoverage, retime, sameCut, textAnchors } from "../src/bridge.js";
 
 // ---- synthetic Matroska builder (timing only, no media) ----
 const vsize = n => { for (let len = 1; len <= 8; len++) if (n < 2 ** (7 * len) - 1) { const b = Buffer.alloc(len); let v = n; for (let i = len - 1; i >= 0; i--) { b[i] = v % 256; v = Math.floor(v / 256); } b[0] |= 0x80 >> (len - 1); return b; } };
@@ -159,7 +159,7 @@ test("retimes against the exact file's index, caches, and never shares results a
     const { streams } = await (await fetch(`${base}/u/${USER()}/stream/series/tt11218290:2:4.json`)).json();
     const first = await fetch(`${base}${localPath(streams[0].subtitles[0].url)}`), text = await first.text();
     assert.equal(first.headers.get("x-hebsync-method"), "index", text.slice(0, 200));
-    const out = parseSrt(text), input = parseSrt(srt);
+    const out = parseSrt(text).filter(c => !c.text.includes("HebSync add-on")), input = parseSrt(srt);
     assert.equal(out.length, input.length);
     out.forEach((c, i) => assert.equal(c.text, "\u202b" + input[i].text, "text unchanged apart from the right-to-left mark"));
     const starts = new Set(engA.map(c => c.start)); let close = 0; for (const c of out) if ([...starts].some(s => Math.abs(s - c.start) < 120)) close++;
@@ -265,7 +265,7 @@ test("personal subtitle list finds the exact cached TorBox file by size among sa
     assert.ok(close / out.length > 0.95, "retimed against file A, not same-name file B");
     assert.ok(!net.calls.paths.some(p => p.includes("c".repeat(40))), "uncached [TB download] stream never probed");
     const [miss] = await list(12345), redirect = await fetch(`${base}${localPath(miss.url)}`, { redirect: "manual" });
-    assert.equal(redirect.status, 302); assert.match(redirect.headers.get("location"), /\/fix\/0000000000000000\/12345\/wizdom\/42\.srt\?imdbId=tt11218290&season=2&episode=4&filename=Same\.mkv$/);
+    assert.equal(redirect.status, 302); assert.match(redirect.headers.get("location"), /\/fix\/0000000000000000\/12345\/wizdom\/42\.srt\?imdbId=tt11218290&season=2&episode=4&filename=Same\.mkv&unmatched=1$/);
   });
 });
 
@@ -470,13 +470,69 @@ test("retime keeps cues it has no anchors for, and never overlaps the next cue",
   assert.deepEqual(retime(cues, []), cues); assert.deepEqual(textAnchors([], []), []);
   assert.deepEqual(retime(cues, [[0, 1000], [6000, 4000]]).map(c => [c.start, c.end]), [[1000, 4000], [4000, 7000]]);
 });
-test("the list puts the subtitle that fits the playing file first and a known misfit last", async () => {
+test("adverts from another copy are dropped, a line that is only worded differently stays", () => {
+  const line = (i, text) => ({ start: i * 4000, end: i * 4000 + 3000, text }), film = Array.from({ length: 30 }, (_, i) => line(i, `alpha${i} bravo${i} charlie${i} delta${i}`)), copy = film.map((c, i) => i >= 10 && i < 20 ? line(i, "place your bet and win") : i === 25 ? line(i, "same thing said otherwise") : c), hebrew = copy.map((c, i) => ({ ...c, text: `שורה ${i}` }));
+  const kept = dropUnspoken(hebrew, textAnchors(copy, film), copy, film).map(c => Number(c.text.split(" ")[1]));
+  assert.deepEqual(kept, [...Array(10).keys(), ...Array.from({ length: 10 }, (_, i) => i + 20)]);
+  const drop = (from, to, lines) => { const left = dropUnspoken(film, textAnchors(from, to), from, to, lines); return film.map((c, i) => left.includes(c) ? -1 : i).filter(i => i >= 0); };
+  assert.deepEqual(drop(film.map((c, i) => i >= 12 && i < 15 ? line(i, "place your bet") : c), film), [12, 13, 14], "a short advert break between real lines");
+  assert.deepEqual(drop(film, film.filter((_, i) => i < 10 || i >= 20), film), [], "the film speaks where the English file has a hole");
+});
+test("the list keeps the subtitle that fits the playing file and drops a known misfit", async () => {
   const eng = englishCues(400, 1), other = englishCues(400, 5), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" };
   const { app, refCalls } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: hebrewSrt(other, [0], []), 42: hebrewSrt(eng, [3000], []) } });
   await withServer(app, async base => {
     const list = async extra => (await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/${extra}.json`)).json()).subtitles.map(x => x.id);
     assert.deepEqual(await list("filename=Movie.mkv"), ["hebsync-wizdom-41", "hebsync-wizdom-42"], "unknown file: order unchanged");
-    assert.deepEqual(await list(`filename=Movie.mkv&videoSize=${file.length}`), ["hebsync-wizdom-42", "hebsync-wizdom-41"]);
+    assert.deepEqual(await list(`filename=Movie.mkv&videoSize=${file.length}`), ["hebsync-wizdom-42"]);
     assert.equal(refCalls.length, 0, "ordering the list never looks up OpenSubtitles references");
+  });
+});
+
+test("the list leads with the fuller subtitle and shows two versions of the same cut once", async () => {
+  const eng = englishCues(400, 1), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" }, srt = (cues, text) => serializeSrt(cues.map((c, i) => ({ ...c, text: `${text} ${i}` })));
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: srt(eng.filter((_, i) => i % 4), "חסר"), 42: srt(eng, "מלא"), 43: srt(eng, "נוסח") } });
+  await withServer(app, async base => {
+    const { subtitles } = await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/filename=Movie.mkv&videoSize=${file.length}.json`)).json();
+    assert.deepEqual(subtitles.map(x => x.id), ["hebsync-wizdom-42"]);
+  });
+});
+test("the credit goes in the first quiet moment, and is left out of a crowded opening", () => {
+  const at = starts => parseSrt(addCredit(serializeSrt(starts.map(s => ({ start: s, end: s + 2000, text: "שורה" }))))).filter(c => c.text.includes("HebSync add-on")).map(c => c.start);
+  assert.deepEqual(at([46000]), [1000]); assert.deepEqual(at([2000, 5000, 20000]), [7500]); assert.deepEqual(at(Array.from({ length: 40 }, (_, i) => i * 3000)), []);
+});
+test("a fill that fails is not started again on every request", async () => {
+  const eng = englishCues(400, 1), heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => i % 5 !== 2)); let searches = 0;
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: heb }, extraFetch: mtFetch, providers: { osv3: { ...osv3With({}), english: async () => { searches++; return []; } } } });
+  await withServer(app, async base => {
+    for (let i = 0; i < 3; i++) assert.equal(parseSrt(await (await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`)).text()).length, 321);
+    assert.equal(searches, 1);
+  });
+});
+test("lines the Hebrew leaves out come from the translation that fits the file", async () => {
+  const eng = englishCues(400, 1), srt = (cues, text) => serializeSrt(cues.map((c, i) => ({ ...c, text: `${text} ${i}` }))), missing = i => i % 5 === 2;
+  const heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => !missing(i)));
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: heb }, extraFetch: mtFetch, providers: { osv3: osv3With({ 1: srt(eng, "right") }) } });
+  await withServer(app, async base => {
+    const out = parseSrt(await (await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`)).text());
+    assert.equal(out.length, 400); assert.match(out[2].text, /נכון 2/); assert.match(out[3].text, /שורה 3/); assert.ok(Math.abs(out[2].start - eng[2].start) < 50);
+  });
+});
+test("filling never overlaps, and skips a line that is already there at a slightly different time", () => {
+  const cues = [{ start: 1000, end: 3000, text: "שלום לכולם" }, { start: 9000, end: 11000, text: "להתראות" }];
+  const { cues: out, added } = fillGaps(cues, [{ start: 4000, end: 5000, text: "שלום לכולם" }, { start: 6000, end: 9200, text: "משפט חדש" }, { start: 9100, end: 10900, text: "כבר מכוסה" }, { start: 12000, end: 13000, text: "untranslated" }]);
+  assert.equal(added, 1); assert.deepEqual(out.map(c => [c.start, c.end]), [[1000, 3000], [6000, 9000], [9000, 11000]]);
+  assert.equal(fillGaps(cues, [{ start: 6000, end: 8000, text: "משפט חדש" }], cues).added, 0, "nothing is added where the file is silent");
+  const two = fillGaps([], [{ start: 0, end: 4000, text: "ראשון" }, { start: 2000, end: 6000, text: "שני" }]).cues; assert.ok(two.length === 1 || two[0].end <= two[1].start, "added lines do not overlap each other");
+  assert.equal(lineCoverage(cues, cues), 1); assert.equal(lineCoverage([...cues, { start: 20000, end: 21000 }], cues), 2 / 3);
+  assert.ok(sameCut(cues, out)); assert.ok(!sameCut(cues, [{ start: 5000, end: 6000, text: "x" }]));
+});
+test("when the played file can't be identified, a subtitle timed to some English file says so", async () => {
+  const eng = englishCues(400, 1);
+  const { app } = releaseApp({ files: {}, streams: [], subs: { 42: hebrewSrt(eng, [0], []) }, reference: sameTiming(eng, "right"), providers: { osv3: osv3With({ 1: sameTiming(eng, "right") }) } });
+  await withServer(app, async base => {
+    const { subtitles } = await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/filename=Movie.mkv&videoSize=999.json`)).json(), row = subtitles.find(x => x.id === "hebsync-wizdom-42");
+    const get = async url => (await fetch(base + url)).text(), first = await fetch(base + new URL(row.url).pathname, { redirect: "manual" }), to = new URL(first.headers.get("location"));
+    assert.match(await get(to.pathname + to.search), /הקובץ לא זוהה/); assert.doesNotMatch(await get(to.pathname + to.search.replace("&unmatched=1", "")), /הקובץ לא זוהה/);
   });
 });
