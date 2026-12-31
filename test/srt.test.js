@@ -49,3 +49,13 @@ test("a logical file keeps its lines, and a stray dash or reversed line in it is
   assert.deepEqual(rtl([...logical, "על מה אתה מדבר? -", "?על מה אתה מדבר -"]).slice(-2), ["- על מה אתה מדבר?", "- על מה אתה מדבר?"]);
   assert.ok(fixRtl([{ text: "\u202bשלום.\n\u200f- מה?" }])[0].text === "\u202bשלום.\n\u202b- מה?", "one mark per Hebrew line, whatever marks the source had");
 });
+
+test("right-to-left fixes leave what the file does not prove alone, and stay fast on hostile lines", () => {
+  const mixed = [".א", ".ב", "ג.", "...אבל למה", "אני לא יודע..."];
+  assert.deepEqual(rtl(mixed).slice(-2), ["...אבל למה", "אני לא יודע..."], "an ellipsis in a mixed file can open or close a line, so it stays");
+  assert.equal(rtl([".א", "?לָךְ"])[1], "לָךְ?", "niqqud stays on its letter");
+  assert.equal(fixRtl([{ text: "שלום \u2066ABC!\u2069 לך." }])[0].text, "\u202bשלום \u2066ABC!\u2069 לך.", "an isolated English phrase keeps its marks");
+  const start = Date.now();
+  fixRtl([{ text: "א" + " .".repeat(32000) + "ב" }, { text: " .".repeat(32000) + "א" + " -".repeat(32000) }]);
+  assert.ok(Date.now() - start < 500, "a long run of punctuation is scanned once, not backtracked");
+});
