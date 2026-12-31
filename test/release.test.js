@@ -501,6 +501,16 @@ test("the credit comes 10 seconds before the first line, or in the first empty s
   const at = starts => parseSrt(addCredit(serializeSrt(starts.map(s => ({ start: s, end: s + 2000, text: "שורה" }))))).filter(c => c.text.includes("HebSync add-on")).map(c => c.start);
   assert.deepEqual(at([46000]), [36000]); assert.deepEqual(at([2000, 9000, 14000, 30000]), [16500]); assert.deepEqual(at(Array.from({ length: 120 }, (_, i) => i * 3000)), []);
 });
+test("files in the user's TorBox library lead the streams, also when Torrentio has none", async () => {
+  const file = (id, name) => ({ id, size: 5e9 + id, short_name: name }), list = [{ id: 7, hash: hashA, files: [file(1, "Dune.Part.Three.2026.1080p.CAM.mkv"), file(2, "Dune.Part.Two.2024.1080p.mkv"), file(3, "Dune.Part.Three.2026.nfo"), file(4, "Show.S01E02.1080p.mkv"), file(5, "Show.S01E03.1080p.mkv")] }];
+  const extraFetch = async url => { const u = String(url); if (u.includes("v3-cinemeta")) return Response.json({ meta: u.includes("/series/") ? { name: "Show", year: "2020–" } : { name: "Dune: Part Three", year: "2026" } }); if (u.includes("/mylist")) return Response.json({ success: true, data: list }); if (u.includes("/requestdl")) return Response.json({ success: true, data: `https://tb.example/${new URL(u).searchParams.get("file_id")}` }); };
+  const { app } = releaseApp({ files: {}, streams: [], subs: {}, extraFetch }), key = "11111111-2222-4333-8444-555555555555";
+  await withServer(app, async base => {
+    const cfg = `/u/${seal(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { v: 1, t: `https://torrentio.strem.fun/torbox=${key}` })}`;
+    const get = async p => (await (await fetch(`${base}${cfg}/stream/${p}.json`)).json()).streams.map(s => s.behaviorHints.filename);
+    assert.deepEqual(await get("movie/tt31378509"), ["Dune.Part.Three.2026.1080p.CAM.mkv"]); assert.deepEqual(await get("series/tt0000001:1:2"), ["Show.S01E02.1080p.mkv"]);
+  });
+});
 test("a fill that fails is not started again on every request", async () => {
   const eng = englishCues(400, 1), heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => i % 5 !== 2)); let searches = 0;
   const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: heb }, extraFetch: mtFetch, providers: { osv3: { ...osv3With({}), english: async () => { searches++; return []; } } } });

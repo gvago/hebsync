@@ -55,16 +55,31 @@ export async function installPersonal(fetchImpl, authKey, addons, descriptor) {
 // A file counts only when both its name and exact byte size match what the player reported. Listings are kept 2 minutes per key, in memory only.
 const libraryLists = new Map();
 export function torboxKeyOf(torrentio) { return /(?:\/|\||%7C)torbox=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\||%7C|\/|$)/i.exec(String(torrentio || ""))?.[1] || null; }
-export async function torboxLibraryFile(fetchImpl, key, filename, size) {
-  if (!key || !filename || !Number.isSafeInteger(size) || size <= 0) return null;
+async function torboxList(fetchImpl, key) {
   const id = key.toLowerCase(), now = Date.now(); let list = libraryLists.get(id);
   if (!list || list.expires < now) {
     const out = await getJson(fetchImpl, `${TORBOX}/torrents/mylist?bypass_cache=true`, { headers: { Authorization: `Bearer ${key}` } }, 5000, 32 * 1024 * 1024);
     if (out?.success !== true || !Array.isArray(out.data)) throw new Error("torbox library unavailable");
     list = { expires: now + 120000, data: out.data }; libraryLists.set(id, list); if (libraryLists.size > 500) libraryLists.delete(libraryLists.keys().next().value);
   }
+  return list.data;
+}
+// Video files in the user's TorBox library whose name starts with the title, then the year (films) or the episode number (series).
+const plainName = s => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+export async function torboxTitleFiles(fetchImpl, key, { title, year, season, episode }) {
+  const want = plainName(title), out = new Map(); if (!key || !want) return [];
+  for (const t of await torboxList(fetchImpl, key)) for (const f of Array.isArray(t?.files) ? t.files : []) {
+    const filename = String(f?.short_name || f?.name || "").split("/").pop(), name = plainName(filename);
+    if (!/\.(mkv|mp4|avi|m4v|ts)$/i.test(filename) || !(f.size > 1e8) || !name.startsWith(`${want} `) || !/^[0-9a-f]{40}$/i.test(t.hash || "") || !Number.isInteger(t.id) || !Number.isInteger(f.id)) continue;
+    const rest = name.slice(want.length + 1), ep = /^(?:(?:19|20)\d\d )?(?:us |uk )?s(\d{1,2}) ?e(\d{1,3})(?: |$)/.exec(rest), made = /^(\d{4})(?: |$)/.exec(rest);
+    if (season ? ep && Number(ep[1]) === Number(season) && Number(ep[2]) === Number(episode) : made && Math.abs(Number(made[1]) - Number(year)) <= 1) out.set(`${filename}|${f.size}`, { h: t.hash.toLowerCase(), t: t.id, f: f.id, filename, size: f.size });
+  }
+  return [...out.values()];
+}
+export async function torboxLibraryFile(fetchImpl, key, filename, size) {
+  if (!key || !filename || !Number.isSafeInteger(size) || size <= 0) return null;
   const hits = [];
-  for (const t of list.data) for (const f of Array.isArray(t?.files) ? t.files : []) if (f?.size === size && String(f.short_name || f.name || "").split("/").pop() === filename && /^[0-9a-f]{40}$/i.test(t.hash || "") && Number.isInteger(t.id) && Number.isInteger(f.id)) hits.push({ h: t.hash.toLowerCase(), t: t.id, f: f.id });
+  for (const t of await torboxList(fetchImpl, key)) for (const f of Array.isArray(t?.files) ? t.files : []) if (f?.size === size && String(f.short_name || f.name || "").split("/").pop() === filename && /^[0-9a-f]{40}$/i.test(t.hash || "") && Number.isInteger(t.id) && Number.isInteger(f.id)) hits.push({ h: t.hash.toLowerCase(), t: t.id, f: f.id });
   return hits.length ? hits[0] : null; // the same name and size in two torrents is the same file
 }
 // Real-Debrid lists torrents without their files, so only torrents that could hold the file get a per-torrent lookup: a single file of that exact size, or a larger pack whose name shares the show's first word.
