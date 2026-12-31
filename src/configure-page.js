@@ -93,6 +93,7 @@ a{color:var(--accent2)}
     <input id="tbkey" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
     <div class="err hidden" id="key-err"></div>
     <button class="btn" id="finish">Finish</button>
+    <p class="fine"><b>No TorBox or Real-Debrid?</b> You can still add translation and SubDL. HebSync then times subtitles against a matching English subtitle instead of your exact file. <a href="#" id="skip">Continue without one</a></p>
   </section>
 
   <section class="card hidden done" id="step-done">
@@ -113,7 +114,7 @@ a{color:var(--accent2)}
   <p class="fine"><b>Privacy.</b> You approve on Stremio's own site, so HebSync never sees your password. It uses the Stremio sign-in once to update your addon list and then throws it away. Your debrid key, and your Gemini key if you added one, are stored only inside your encrypted personal addon link. The server doesn't keep a copy.</p>
   <details class="card" id="manual">
     <summary>Can't use Connect? Set it up by hand</summary>
-    <p>You only need this if Connect didn't work for you. Paste your Torrentio link (it has <code>torbox=</code> or <code>realdebrid=</code> in it) or your TorBox / Real-Debrid key, and you'll get a link to install yourself.</p>
+    <p>You only need this if Connect didn't work for you. Paste your Torrentio link (it has <code>torbox=</code> or <code>realdebrid=</code> in it) or your TorBox / Real-Debrid key, and you'll get a link to install yourself. No debrid service? Leave this empty and add a Gemini or SubDL key above.</p>
     <label for="manual-in">Torrentio URL or debrid key</label>
     <input id="manual-in" autocomplete="off" spellcheck="false" placeholder="https://torrentio.strem.fun/…torbox=…/manifest.json">
     <div class="err hidden" id="manual-err"></div>
@@ -132,14 +133,14 @@ function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
 function mtBody(){ const g = $("gemini").value.trim(), d = $("subdl").value.trim(); return { ...(g ? { gemini: g } : {}), ...(d ? { subdl: d } : {}) }; }
 const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.", SD_BAD = "SubDL didn't accept that key. Check it, or clear it to continue without SubDL.";
-const FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted" };
+const DEBRID = { torbox: "TorBox", realdebrid: "Real-Debrid" }, FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted" };
 function setupList(el, s){
-  const items = [[true, (s.debrid === "torbox" ? "TorBox" : "Real-Debrid") + " key" + (FROM[s.from] ? ", " + FROM[s.from] : "")],
+  const items = [DEBRID[s.debrid] ? [true, DEBRID[s.debrid] + " key" + (FROM[s.from] ? ", " + FROM[s.from] : "")] : [false, "No TorBox or Real-Debrid, so subtitles are timed against a matching English subtitle"],
     s.translation ? [true, "Translation on, your Gemini key works"] : [false, "Translation off, no Gemini key added"],
     s.subdl ? [true, "SubDL on, your key works"] : [false, "SubDL off, no SubDL key added"]];
   $(el).replaceChildren(...items.map(([on, text]) => { const li = document.createElement("li"); li.className = on ? "on" : "off"; li.textContent = (on ? "✓ " : "– ") + text; return li; }));
 }
-{ const q = new URLSearchParams(location.search), c = q.get("current"); if (c === "torbox" || c === "realdebrid") { setupList("current-setup", { debrid: c, translation: q.get("mt") === "1", subdl: q.get("sd") === "1" }); $("current").classList.remove("hidden"); } }
+{ const q = new URLSearchParams(location.search), c = q.get("current"); if (c === "torbox" || c === "realdebrid" || c === "none") { setupList("current-setup", { debrid: c, translation: q.get("mt") === "1", subdl: q.get("sd") === "1" }); $("current").classList.remove("hidden"); } }
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
 function installed(d){ if (d.setup) setupList("done-setup", d.setup); $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
@@ -165,6 +166,13 @@ $("finish").onclick = async () => {
   const d = await post("/api/link/finish", { session, torbox: $("tbkey").value.trim() }); $("finish").disabled = false;
   if (d.status === "installed") return installed(d);
   if (d.status === "bad_key") return err("key-err", "TorBox / Real-Debrid didn't accept that key. Check it and try again.");
+  fail(d.message);
+};
+$("skip").onclick = async e => {
+  e.preventDefault(); err("key-err");
+  const d = await post("/api/link/finish", { session, skip: true });
+  if (d.status === "installed") return installed(d);
+  if (d.status === "no_keys") return err("key-err", "Without TorBox or Real-Debrid, HebSync's personal setup only adds translation and SubDL. Start again and add a Gemini or SubDL key, or keep the plain HebSync.");
   fail(d.message);
 };
 $("retry").onclick = () => { clearTimeout(polling); session = null; show("step-start"); };

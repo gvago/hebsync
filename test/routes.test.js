@@ -30,7 +30,7 @@ test("manifest list degradation health and invalid fix are valid fast responses"
     const manifest = await (await fetch(`${base}/manifest.json`)).json(); assert.equal(manifest.id, "org.hebsync");
     const listed = await (await fetch(`${base}/subtitles/movie/tt1234567/filename=test.mkv.json`)).json(); assert.deepEqual(listed, { subtitles: [], cacheMaxAge: 1800 });
     const invalid = await fetch(`${base}/fix/no/1/wizdom/1.srt`); assert.equal(invalid.status, 400); assert.match(invalid.headers.get("content-type"), /text\/plain/);
-    const fallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(fallback.status, 200); const fallbackBody = await fallback.text(); assert.match(fallbackBody, /HebSync: לא סונכרן/); assert.match(fallbackBody, /00:00:01,000 --> 00:00:02,000\n\u202bשלום/); assert.equal(fallback.headers.get("x-hebsync-status"), "unsynced");
+    const fallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(fallback.status, 200); const fallbackBody = await fallback.text(); assert.match(fallbackBody, /HebSync: לא סונכרן/, "a failed sync is not told to wait"); assert.match(fallbackBody, /00:00:01,000 --> 00:00:02,000\n\u202bשלום/); assert.equal(fallback.headers.get("x-hebsync-status"), "unsynced");
     const cachedFallback = await fetch(`${base}/fix/0123456789abcdef/123/wizdom/42.srt`); assert.equal(cachedFallback.status, 200); assert.equal(cachedFallback.headers.get("x-hebsync-status"), "unsynced");
     const health = await (await fetch(`${base}/health`)).json(); assert.equal(health.status, "ok");
   });
@@ -41,7 +41,7 @@ test("late accepted alignment replaces a timed-out unsynced response consistentl
     const url = `${base}/fix/0123456789abcdef/123/wizdom/77.srt?imdbId=tt0133093`;
     const first = await fetch(url);
     assert.equal(first.headers.get("x-hebsync-status"), "unsynced");
-    assert.match(await first.text(), /לא סונכרן/);
+    assert.match(await first.text(), /הסנכרון עוד רץ/); assert.equal(first.headers.get("cache-control"), "no-store", "a still-syncing answer is never cached by the player");
     await sleep(40);
     const second = await fetch(url);
     assert.equal(second.headers.get("x-hebsync-status"), null);
@@ -59,7 +59,7 @@ test("a timeout marker cannot permanently shadow a later successful alignment", 
     await sleep(40);
     const second = await fetch(url);
     assert.equal(second.headers.get("x-hebsync-status"), null);
-    assert.doesNotMatch(await second.text(), /לא סונכרן/);
+    assert.doesNotMatch(await second.text(), /לא סונכרן|הסנכרון עוד רץ/);
   });
 });
 
@@ -75,11 +75,12 @@ test("a subtitle is downloaded once and reused across releases", async () => {
 test("rate limits trust CF-Connecting-IP only from Cloudflare addresses", async () => {
   const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false", RATE_BURST: "1", RATE_PER_MINUTE: "1" }, providers: { wizdom: { download: async () => selectedSrt }, opensubtitles: { search: async () => [], reference: async () => null } } });
   await withServer(app, async base => {
-    const hit = (via, client) => fetch(`${base}/fix/0123456789abcdef/1000/wizdom/42.srt`, { headers: { "X-Forwarded-For": via, "CF-Connecting-IP": client } }).then(r => r.status);
+    const hit = (via, client, id = client.replace(/\./g, "")) => fetch(`${base}/fix/0123456789abcdef/1000/wizdom/${id}.srt`, { headers: { "X-Forwarded-For": via, "CF-Connecting-IP": client } }).then(r => r.status);
     assert.equal(await hit("173.245.48.1", "1.1.1.1"), 200);
     assert.equal(await hit("173.245.48.1", "2.2.2.2"), 200, "two visitors behind Cloudflare get separate limits");
     assert.equal(await hit("9.9.9.9", "3.3.3.3"), 200);
     assert.equal(await hit("9.9.9.9", "4.4.4.4"), 429, "a forged header from outside Cloudflare is ignored");
+    assert.equal(await hit("9.9.9.9", "4.4.4.4", "3333"), 200, "a file already in the cache is never refused");
   });
 });
 
@@ -173,7 +174,7 @@ test("with the user's Gemini key, an English subtitle is translated once, listed
     assert.ok(!list.subtitles[0].url.includes(gemini), "the key travels only sealed");
     await new Promise(r => setTimeout(r, 50)); // no human Hebrew subtitle, so translation starts ahead of time
     const plainList = await (await fetch(`${base}/subtitles/series/tt1:1:1/filename=a.mkv.json`)).json();
-    assert.equal(plainList.subtitles.length, 0, "no key, no translation row");
+    assert.deepEqual(plainList.subtitles.map(s => s.id), ["hebsync-mt-osv3.55"], "a translation someone already made is listed for everyone");
     const text = await (await fetch(`${base}/fix/0123456789abcdef/1000/mt/osv3.55.srt`)).text();
     assert.match(text, /עב:Hello there/, "hearing-impaired tags are dropped before translating; the cached translation serves the public path too");
     assert.equal(geminiCalls, 1);

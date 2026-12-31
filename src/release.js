@@ -30,7 +30,7 @@ export function unseal(config, sealed) {
 export function geminiKey(g) { return geminiKeyLooksValid(g) ? g : undefined; }
 export function subdlKey(d) { return typeof d === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(d) ? d : undefined; }
 const keysOf = v => ({ ...(geminiKey(v.g) ? { gemini: v.g } : {}), ...(subdlKey(v.d) ? { subdl: v.d } : {}) });
-export function userConfig(config, cfg) { const v = unseal(config, cfg); return v?.v === 1 && normalizeTorrentio(v.t) === v.t ? { torrentio: v.t, ...keysOf(v) } : null; } // g: the user's own Gemini key for machine translation; d: their own SubDL API key. Both optional.
+export function userConfig(config, cfg) { const v = unseal(config, cfg); return v?.v === 1 && (v.t === undefined ? !!(geminiKey(v.g) || subdlKey(v.d)) : normalizeTorrentio(v.t) === v.t) ? { torrentio: v.t || null, ...keysOf(v) } : null; } // no t: a setup without TorBox or Real-Debrid, which exists only for its keys // g: the user's own Gemini key for machine translation; d: their own SubDL API key. Both optional.
 export function signRef(config, { torrentio, h, i, type, id, gemini, subdl }) { return seal(config, { v: 2, t: torrentio, h: h.toLowerCase(), i, k: type, id, ...(gemini ? { g: gemini } : {}), ...(subdl ? { d: subdl } : {}) }); }
 export function verifyRef(config, ref) {
   const p = unseal(config, ref);

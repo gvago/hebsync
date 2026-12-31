@@ -34,7 +34,9 @@ Subtitle sources: Wizdom, Ktuvit, OpenSubtitles, Stremio's OpenSubtitles addon (
 
 Every served subtitle is cleaned (credit and advert lines removed, VTT/ASS converted to SRT) and given one right-to-left layout: punctuation at the end of the line and an RLE mark (U+202B) opening each Hebrew line, the form OpenSubtitles uses. Some sources store "pre-reversed" lines with punctuation typed at the start; those are turned around. List entries are labelled by how they will be timed (✅ matches your file, 🔧 synced automatically, 🤖 machine translation).
 
-Machine translation (optional, per user): on Configure a user can add their own Gemini API key. When they do, an English subtitle is translated to Hebrew with `gemini-flash-lite-latest` (about 10 s an episode) and listed last; hearing-impaired tags are dropped first. Each translation is cached and shared, and it is prepared ahead of time when no human Hebrew subtitle exists. The key lives only in the user's encrypted personal link.
+Machine translation (optional, per user): on Configure a user can add their own Gemini API key. When they do, an English subtitle is translated to Hebrew with `gemini-flash-lite-latest` (about 10 s an episode) and listed last; hearing-impaired tags are dropped first. Each translation is cached and shared: once anyone has translated an episode, every HebSync user sees that translation in the list, with or without a key. It is prepared ahead of time when no human Hebrew subtitle exists. The key lives only in the user's encrypted personal link.
+
+No TorBox or Real-Debrid: a user can still connect with only a Gemini or SubDL key. The personal install then adds subtitles only, timed against a matching English subtitle instead of the exact file.
 - `AI_VERIFY`: `true` enables optional translation verification
 - `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`: OpenAI-compatible verification endpoint
 - `AI_DAILY_CAP`: maximum AI calls per UTC day, default 100
@@ -43,7 +45,9 @@ Machine translation (optional, per user): on Configure a user can add their own 
 - `MAX_CANDIDATES`: list result cap, default 5
 - `ALIGN_CONCURRENCY`: concurrent alignment worker cap, default 2
 - `SERVE_TIMEOUT_MS`: hard alignment timeout, default 1800 ms
-- `RATE_BURST`, `RATE_PER_MINUTE`: per-IP token bucket settings
+- `RATE_BURST`, `RATE_PER_MINUTE`: per-IP token bucket settings for subtitle work; files already in the cache don't count
+- `STATS_DIR`: daily usage counts, one JSON file per UTC day (no titles, keys or IPs), default `CACHE_DIR/stats`. Today's counts are also in `/health`
+- `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT` (optional): a Telegram bot and chat for alerts when a shared source starts refusing HebSync, stops answering, or OpenSubtitles runs out for the day. At most one message per problem every 6 hours
 - `KTUVIT_ENABLED`: exposes the current no-result stub when `true`
 
 ### Release-bound sync (any user, their own TorBox)
@@ -69,7 +73,7 @@ HebSync sends an identifying User-Agent. Operators must obtain their own OpenSub
 
 ## Known v1 limitations
 
-- A selected subtitle is aligned only against its own request. Failed gates return that same subtitle unmodified and mark the response filename with `[unsynced]`.
+- A selected subtitle is aligned only against its own request. Failed gates return that same subtitle unmodified and mark the response filename with `[unsynced]`. When the sync simply needs longer than the serve timeout, the subtitle says so and asks to pick it again in a minute; the sync keeps running and is cached.
 - Piecewise alignment for mid-file cut changes runs on the release-bound path (MKV files whose English text track is in `Cues`), and on the regular path only when OpenSubtitles matched the English reference to the exact file by hash.
 - No translation or subtitle generation.
 - Hebrew is the only target language and is a single code constant.

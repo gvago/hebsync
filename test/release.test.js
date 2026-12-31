@@ -188,7 +188,7 @@ test("slow file reads time out to the unmodified subtitle", async () => {
   const ref = signRef(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), { torrentio: "https://torrentio.strem.fun/torbox=SECRETKEY0123456789abcdef", h: hashA, i: 3, type: "series", id: "tt11218290:2:4" });
   await withServer(app, async base => {
     const res = await fetch(`${base}/rs/${ref}/wizdom/42.srt`);
-    assert.equal(res.headers.get("x-hebsync-method"), "timeout"); assert.match(await res.text(), /HebSync: לא סונכרן/);
+    assert.equal(res.headers.get("x-hebsync-method"), "timeout"); assert.match(await res.text(), /HebSync: הסנכרון עוד רץ/);
   });
 });
 
@@ -357,5 +357,25 @@ test("SubDL runs only on the user's own key: checked, sealed into the link, used
     assert.equal((await list("")).length, 0, "public list skips SubDL");
     assert.equal((await list(`/u/${cfg}`))[0].id, "hebsync-subdl-1-2");
     assert.deepEqual(seen, [good]);
+  });
+});
+
+test("without TorBox or Real-Debrid, a Gemini or SubDL key still makes a personal, subtitles-only install", async () => {
+  const good = "s".repeat(32), app = createApp({ cache: new MemoryCache(), fetch: async (url, opts) => String(url).startsWith("https://api.subdl.com/api/v2/me") ? new Response("{}", { status: opts?.headers?.Authorization === `Bearer ${good}` ? 200 : 403 }) : globalThis.fetch(url, opts), env: { RELEASE_SYNC_SECRET: SECRET, PUBLIC_BASE_URL: "https://hebsync.example", RATE_BURST: "100", AI_VERIFY: "false" },
+    providers: { subdl: { search: async () => [{ id: "1-2", release: "Show.SubDL" }] } } });
+  await withServer(app, async base => {
+    const post = body => fetch(`${base}/api/manual`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.json());
+    assert.equal((await post({})).status, "error", "no debrid and no keys gives nothing to install");
+    const ok = await post({ subdl: good }), cfg = ok.installUrl.split("/u/")[1].split("/")[0];
+    assert.deepEqual(ok.setup, { debrid: "none", translation: false, subdl: true });
+    assert.equal(userConfig(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), cfg).torrentio, null);
+    const manifest = await (await fetch(`${base}/u/${cfg}/manifest.json`)).json();
+    assert.deepEqual(manifest.resources, ["subtitles"]); assert.equal(manifest.name, "HebSync Personal"); assert.match(manifest.description, /no TorBox or Real-Debrid, translation off \(no Gemini key\), SubDL on/);
+    assert.deepEqual((await (await fetch(`${base}/u/${cfg}/stream/series/tt1:1:2.json`)).json()).streams, []);
+    const [row] = (await (await fetch(`${base}/u/${cfg}/subtitles/series/tt1:1:2.json`)).json()).subtitles;
+    assert.match(row.url, /\/ru\//);
+    const served = await fetch(`${base}${new URL(row.url).pathname}`, { redirect: "manual" });
+    assert.equal(served.status, 302, "no debrid file to match, so it goes to the reference path"); assert.match(served.headers.get("location"), /\/fix\/.*\/subdl\/1-2\.srt/);
+    const redirect = await fetch(`${base}/u/${cfg}/configure`, { redirect: "manual" }); assert.equal(redirect.headers.get("location"), "/configure?current=none&mt=0&sd=1");
   });
 });
