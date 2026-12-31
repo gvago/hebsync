@@ -43,11 +43,12 @@ export function sameCut(a, b) { const near = (x, y) => x.filter(t => y.some(u =>
 const hebrewWords = text => new Set((text.match(/[\u05d0-\u05ea]{2,}/g) || []));
 export function fillGaps(cues, extra, lines = extra) {
   const added = [];
-  for (const e of extra) {
-    if (!/[\u05d0-\u05ea]/.test(e.text) || !shows(lines, e, 300) || shows(cues, e, -Math.min(250, (e.end - e.start) / 4))) continue;
+  for (const e of [...extra].sort((a, b) => a.start - b.start)) {
+    const all = [...cues, ...added];
+    if (!/[\u05d0-\u05ea]/.test(e.text) || !shows(lines, e, 300) || shows(all, e, -Math.min(250, (e.end - e.start) / 4))) continue;
     const words = hebrewWords(e.text), near = new Set(cues.filter(c => c.start < e.end + 6000 && c.end > e.start - 6000).flatMap(c => [...hebrewWords(c.text)]));
     if ([...words].filter(w => near.has(w)).length * 2 >= words.size) continue;
-    const before = Math.max(0, ...cues.filter(c => c.start <= e.start).map(c => c.end)), after = Math.min(Infinity, ...cues.filter(c => c.start > e.start).map(c => c.start)), start = Math.max(e.start, before), end = Math.min(e.end, after);
+    const before = Math.max(0, ...all.filter(c => c.start <= e.start).map(c => c.end)), after = Math.min(Infinity, ...all.filter(c => c.start > e.start).map(c => c.start)), start = Math.max(e.start, before), end = Math.min(e.end, after);
     if (end - start >= 500) added.push({ start, end, text: e.text });
   }
   return { cues: [...cues, ...added].sort((a, b) => a.start - b.start), added: added.length };

@@ -519,6 +519,7 @@ test("filling never overlaps, and skips a line that is already there at a slight
   const { cues: out, added } = fillGaps(cues, [{ start: 4000, end: 5000, text: "שלום לכולם" }, { start: 6000, end: 9200, text: "משפט חדש" }, { start: 9100, end: 10900, text: "כבר מכוסה" }, { start: 12000, end: 13000, text: "untranslated" }]);
   assert.equal(added, 1); assert.deepEqual(out.map(c => [c.start, c.end]), [[1000, 3000], [6000, 9000], [9000, 11000]]);
   assert.equal(fillGaps(cues, [{ start: 6000, end: 8000, text: "משפט חדש" }], cues).added, 0, "nothing is added where the file is silent");
+  const two = fillGaps([], [{ start: 0, end: 4000, text: "ראשון" }, { start: 2000, end: 6000, text: "שני" }]).cues; assert.ok(two.length === 1 || two[0].end <= two[1].start, "added lines do not overlap each other");
   assert.equal(lineCoverage(cues, cues), 1); assert.equal(lineCoverage([...cues, { start: 20000, end: 21000 }], cues), 2 / 3);
   assert.ok(sameCut(cues, out)); assert.ok(!sameCut(cues, [{ start: 5000, end: 6000, text: "x" }]));
 });
