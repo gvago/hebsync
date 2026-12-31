@@ -474,6 +474,9 @@ test("adverts from another copy are dropped, a line that is only worded differen
   const line = (i, text) => ({ start: i * 4000, end: i * 4000 + 3000, text }), film = Array.from({ length: 30 }, (_, i) => line(i, `alpha${i} bravo${i} charlie${i} delta${i}`)), copy = film.map((c, i) => i >= 10 && i < 20 ? line(i, "place your bet and win") : i === 25 ? line(i, "same thing said otherwise") : c), hebrew = copy.map((c, i) => ({ ...c, text: `שורה ${i}` }));
   const kept = dropUnspoken(hebrew, textAnchors(copy, film), copy, film).map(c => Number(c.text.split(" ")[1]));
   assert.deepEqual(kept, [...Array(10).keys(), ...Array.from({ length: 10 }, (_, i) => i + 20)]);
+  const drop = (from, to, lines) => { const left = dropUnspoken(film, textAnchors(from, to), from, to, lines); return film.map((c, i) => left.includes(c) ? -1 : i).filter(i => i >= 0); };
+  assert.deepEqual(drop(film.map((c, i) => i >= 12 && i < 15 ? line(i, "place your bet") : c), film), [12, 13, 14], "a short advert break between real lines");
+  assert.deepEqual(drop(film, film.filter((_, i) => i < 10 || i >= 20), film), [], "the film speaks where the English file has a hole");
 });
 test("the list keeps the subtitle that fits the playing file and drops a known misfit", async () => {
   const eng = englishCues(400, 1), other = englishCues(400, 5), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" };
