@@ -472,10 +472,11 @@ test("retime keeps cues it has no anchors for, and never overlaps the next cue",
 });
 test("the list puts the subtitle that fits the playing file first and a known misfit last", async () => {
   const eng = englishCues(400, 1), other = englishCues(400, 5), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" };
-  const { app } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: hebrewSrt(other, [0], []), 42: hebrewSrt(eng, [3000], []) } });
+  const { app, refCalls } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: hebrewSrt(other, [0], []), 42: hebrewSrt(eng, [3000], []) } });
   await withServer(app, async base => {
     const list = async extra => (await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/${extra}.json`)).json()).subtitles.map(x => x.id);
     assert.deepEqual(await list("filename=Movie.mkv"), ["hebsync-wizdom-41", "hebsync-wizdom-42"], "unknown file: order unchanged");
     assert.deepEqual(await list(`filename=Movie.mkv&videoSize=${file.length}`), ["hebsync-wizdom-42", "hebsync-wizdom-41"]);
+    assert.equal(refCalls.length, 0, "ordering the list never looks up OpenSubtitles references");
   });
 });
