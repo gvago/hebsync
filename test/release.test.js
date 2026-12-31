@@ -5,7 +5,7 @@ import { createRangeReader } from "../src/range.js";
 import { fakeStream, normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
 import { createApp } from "../src/app.js";
 import { parseSrt, serializeSrt } from "../src/srt.js";
-import { fillGaps, lineCoverage, retime, sameCut, textAnchors } from "../src/bridge.js";
+import { dropUnspoken, fillGaps, lineCoverage, retime, sameCut, textAnchors } from "../src/bridge.js";
 
 // ---- synthetic Matroska builder (timing only, no media) ----
 const vsize = n => { for (let len = 1; len <= 8; len++) if (n < 2 ** (7 * len) - 1) { const b = Buffer.alloc(len); let v = n; for (let i = len - 1; i >= 0; i--) { b[i] = v % 256; v = Math.floor(v / 256); } b[0] |= 0x80 >> (len - 1); return b; } };
@@ -469,6 +469,11 @@ test("retime keeps cues it has no anchors for, and never overlaps the next cue",
   const cues = [{ start: 0, end: 5000, text: "a" }, { start: 6000, end: 9000, text: "b" }];
   assert.deepEqual(retime(cues, []), cues); assert.deepEqual(textAnchors([], []), []);
   assert.deepEqual(retime(cues, [[0, 1000], [6000, 4000]]).map(c => [c.start, c.end]), [[1000, 4000], [4000, 7000]]);
+});
+test("adverts from another copy are dropped, a line that is only worded differently stays", () => {
+  const line = (i, text) => ({ start: i * 4000, end: i * 4000 + 3000, text }), film = Array.from({ length: 30 }, (_, i) => line(i, `alpha${i} bravo${i} charlie${i} delta${i}`)), copy = film.map((c, i) => i >= 10 && i < 20 ? line(i, "place your bet and win") : i === 25 ? line(i, "same thing said otherwise") : c), hebrew = copy.map((c, i) => ({ ...c, text: `שורה ${i}` }));
+  const kept = dropUnspoken(hebrew, textAnchors(copy, film), copy, film).map(c => Number(c.text.split(" ")[1]));
+  assert.deepEqual(kept, [...Array(10).keys(), ...Array.from({ length: 10 }, (_, i) => i + 20)]);
 });
 test("the list keeps the subtitle that fits the playing file and drops a known misfit", async () => {
   const eng = englishCues(400, 1), other = englishCues(400, 5), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" };

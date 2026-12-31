@@ -21,6 +21,15 @@ export function retime(cues, anchors) {
   return out;
 }
 
+// Drops lines the playing film doesn't say: adverts spoken in another copy, or text a speech-to-text tool made up. `from` holds the English of each cue and `to` the film's. One line can be worded differently, so its neighbours must be missing from the film too.
+// shortcut: a stretch the two English files word very differently (under 40% shared over 30 seconds) is dropped as well; compare meanings if real dialogue goes missing.
+export function dropUnspoken(cues, anchors, from, to) {
+  const byTime = cues => words(cues).sort((x, y) => x.at - y.at), a = byTime(from), b = byTime(to);
+  const between = (list, start, end) => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].at < start) lo = m + 1; else hi = m; } const out = []; while (lo < list.length && list[lo].at < end) out.push(list[lo++].text); return out; };
+  const rows = cues.map(c => { const [m] = retime([c], anchors), said = between(a, c.start - 50, c.end), film = new Set(between(b, m.start - 4000, m.end + 4000)); return { c, said: said.length, heard: said.filter(w => film.has(w)).length }; });
+  return rows.filter(r => { if (!r.said || r.heard * 2 >= r.said) return true; const near = rows.filter(x => Math.abs(x.c.start - r.c.start) <= 15000), sum = k => near.reduce((n, x) => n + x[k], 0); return sum("heard") >= sum("said") * .4; }).map(r => r.c);
+}
+
 // Share of the file's own lines that have a subtitle on screen: credits and adverts add nothing to it, so the fuller translation wins.
 const shows = (cues, line, slack) => cues.some(c => c.start < line.end + slack && c.end > line.start - slack);
 export function lineCoverage(lines, cues) { return lines.length ? lines.filter(l => shows(cues, l, 300)).length / lines.length : 0; }
