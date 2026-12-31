@@ -74,6 +74,7 @@ a{color:var(--accent2)}
     </div>
     <button class="btn" id="connect">Connect Stremio</button>
     <div class="err hidden" id="start-err"></div>
+    <p class="fine"><b>On a phone?</b> The key links may open in this same window. Come back to this page within the hour and whatever you've pasted is still here.</p>
     <p class="fine"><b>Already using HebSync?</b> You can come back here any time to add or change a key. Connecting again updates the HebSync you have, so there's nothing to uninstall or reinstall. Restart Stremio afterwards.</p>
   </section>
 
@@ -133,6 +134,12 @@ function err(el, text){ $(el).textContent = text || ""; $(el).classList.toggle("
 async function post(path, body){ const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }); let data = {}; try { data = await r.json(); } catch {} if (!r.ok && !data.status) data = { status: "error", message: r.status === 429 ? "Too many attempts. Wait a minute and try again." : "The server couldn't complete that." }; return data; }
 const KQ = new URLSearchParams(location.search), store = (() => { try { return window.sessionStorage; } catch { return null; } })(), KEEP = KQ.get("keep") || (KQ.get("current") ? store?.getItem("hs-keep") : null); if (KQ.get("keep")) { try { store?.setItem("hs-keep", KEEP); } catch {} history.replaceState(null, "", location.pathname + location.search.replace(/[?&]keep=[^&]*/, "")); } // the sealed install link, kept for this tab only, so a reload still keeps the saved keys
 function mtBody(){ const g = $("gemini").value.trim(), d = $("subdl").value.trim(); return { ...(g ? { gemini: g } : {}), ...(d ? { subdl: d } : {}), ...(KEEP ? { keep: KEEP } : {}) }; }
+// On phones Stremio opens this page in its own browser view, which ignores "new tab", so the key links replace this page.
+// The keys typed so far are kept on this device for an hour and removed once HebSync is installed.
+const DRAFT = "hs-draft", local = (() => { try { return window.localStorage; } catch { return null; } })();
+function forgetDraft(){ try { local?.removeItem(DRAFT); } catch {} }
+let draftAt = 0; try { const d = JSON.parse(local?.getItem(DRAFT) || "null"); if (d && Date.now() - d.at < 3600000) { draftAt = d.at; for (const id of ["gemini", "subdl"]) if (d[id] && !$(id).value) $(id).value = d[id]; } else forgetDraft(); } catch { forgetDraft(); }
+for (const id of ["gemini", "subdl"]) $(id).addEventListener("input", () => { const gemini = $("gemini").value.trim(), subdl = $("subdl").value.trim(); if (!gemini && !subdl) { draftAt = 0; return forgetDraft(); } draftAt = draftAt || Date.now(); try { local?.setItem(DRAFT, JSON.stringify({ gemini, subdl, at: draftAt })); } catch {} }); // one hour from the first paste, not the last
 const MT_BAD = "Google didn't accept that Gemini key. Check it, or clear it to continue without translation.", SD_BAD = "SubDL didn't accept that key. Check it, or clear it to continue without SubDL.";
 const DEBRID = { torbox: "TorBox", realdebrid: "Real-Debrid" }, FROM = { torrentio: "found in your Torrentio addon", comet: "found in your Comet addon", pasted: "the key you pasted", kept: "your saved key" };
 function setupList(el, s){
@@ -143,7 +150,7 @@ function setupList(el, s){
 }
 { const q = new URLSearchParams(location.search), c = q.get("current"); if (c === "torbox" || c === "realdebrid" || c === "none") { setupList("current-setup", { debrid: c, translation: q.get("mt") === "1", subdl: q.get("sd") === "1" }); $("current").classList.remove("hidden"); } }
 function fail(message){ $("error-text").textContent = message || "Please try again."; show("step-error"); }
-function installed(d){ if (d.setup) setupList("done-setup", d.setup); $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
+function installed(d){ forgetDraft(); if (d.setup) setupList("done-setup", d.setup); $("done-title").textContent = d.replaced ? "HebSync is updated in your Stremio" : "HebSync is in your Stremio"; if (d.account) { $("done-account").textContent = "Added to the Stremio account " + d.account + ". Not the right account? Sign in as the right one on link.stremio.com and connect again."; $("done-account").classList.remove("hidden"); } show("step-done"); }
 let session = null, polling = null;
 async function poll(started){
   if (Date.now() - started > 9 * 60 * 1000) return fail("The approval code expired. Start again.");
@@ -183,7 +190,7 @@ $("manual-go").onclick = async () => {
   if (d.status === "bad_gemini") { $("gemini").focus(); return err("manual-err", MT_BAD); }
   if (d.status === "bad_subdl") { $("subdl").focus(); return err("manual-err", SD_BAD); }
   if (!d.installUrl) return err("manual-err", d.message || "That isn't a Torrentio URL with torbox= or realdebrid=, or a TorBox / Real-Debrid key.");
-  if (d.setup) setupList("manual-setup", d.setup); $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
+  forgetDraft(); if (d.setup) setupList("manual-setup", d.setup); $("manual-install").href = d.installUrl.replace(/^https:/, "stremio:"); $("manual-copy").dataset.url = d.installUrl; $("manual-out").classList.remove("hidden");
 };
 $("manual-copy").onclick = async e => { try { await navigator.clipboard.writeText(e.target.dataset.url); e.target.textContent = "Copied"; } catch { prompt("Copy your link:", e.target.dataset.url); } };
 </script>
