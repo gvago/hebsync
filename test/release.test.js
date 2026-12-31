@@ -4,7 +4,8 @@ import { readMkvIndex } from "../src/mkv.js";
 import { createRangeReader } from "../src/range.js";
 import { fakeStream, normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
 import { createApp } from "../src/app.js";
-import { parseSrt } from "../src/srt.js";
+import { parseSrt, serializeSrt } from "../src/srt.js";
+import { retime, textAnchors } from "../src/bridge.js";
 
 // ---- synthetic Matroska builder (timing only, no media) ----
 const vsize = n => { for (let len = 1; len <= 8; len++) if (n < 2 ** (7 * len) - 1) { const b = Buffer.alloc(len); let v = n; for (let i = len - 1; i >= 0; i--) { b[i] = v % 256; v = Math.floor(v / 256); } b[0] |= 0x80 >> (len - 1); return b; } };
@@ -446,4 +447,35 @@ test("fake uploads and trailers are not listed as sources", () => {
   const fake = filename => fakeStream({ behaviorHints: { filename } });
   for (const name of ["readme.mkv", "ReadMe.mp4", "Dune Part 3  (2026) Official Teaser Trailer - Ultra HD.mov"]) assert.ok(fake(name), name);
   for (const name of ["Dune.Part.Three.2026.HDCAM.mkv", "Trailer.Park.Boys.S01E01.mkv", "Read.My.Lips.2001.mkv", "Reading.mkv", undefined]) assert.ok(!fake(name), name);
+});
+
+// Hebrew timed to an English file that drifts back and forth against the playing file (Dune: Part Three on SubDL).
+const drifting = () => {
+  const eng = englishCues(400, 1).map((c, i) => ({ ...c, text: `alpha${i} beta${i} gamma${i} delta${i}` })), off = t => 60000 + 40000 * Math.sin(t / 200000);
+  const bad = eng.map(c => { const start = c.start + off(c.start); return { start, end: start + c.end - c.start, text: c.text }; });
+  const srt = (cues, text) => serializeSrt(cues.map((c, i) => ({ ...c, text: text ? `${text} ${i}` : c.text })));
+  return { eng, bad, srt };
+};
+test("Hebrew with drifting timing moves onto the file's timing through the English it was timed to", async () => {
+  const { eng, bad, srt } = drifting();
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: srt(bad, "שורה") }, providers: { osv3: osv3With({ 1: srt(bad), 2: srt(eng) }) } });
+  await withServer(app, async base => {
+    const res = await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`), out = parseSrt(await res.text());
+    assert.equal(res.headers.get("x-hebsync-method"), "bridge"); assert.equal(out.length, 400);
+    const at = i => out.find(c => c.text.endsWith(`שורה ${i}`)).start; for (const i of [0, 57, 200, 311, 399]) assert.ok(Math.abs(at(i) - eng[i].start) < 700, `line ${i} is ${at(i) - eng[i].start} ms off`);
+  });
+});
+test("retime keeps cues it has no anchors for, and never overlaps the next cue", () => {
+  const cues = [{ start: 0, end: 5000, text: "a" }, { start: 6000, end: 9000, text: "b" }];
+  assert.deepEqual(retime(cues, []), cues); assert.deepEqual(textAnchors([], []), []);
+  assert.deepEqual(retime(cues, [[0, 1000], [6000, 4000]]).map(c => [c.start, c.end]), [[1000, 4000], [4000, 7000]]);
+});
+test("the list puts the subtitle that fits the playing file first and a known misfit last", async () => {
+  const eng = englishCues(400, 1), other = englishCues(400, 5), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" };
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: hebrewSrt(other, [0], []), 42: hebrewSrt(eng, [3000], []) } });
+  await withServer(app, async base => {
+    const list = async extra => (await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/${extra}.json`)).json()).subtitles.map(x => x.id);
+    assert.deepEqual(await list("filename=Movie.mkv"), ["hebsync-wizdom-41", "hebsync-wizdom-42"], "unknown file: order unchanged");
+    assert.deepEqual(await list(`filename=Movie.mkv&videoSize=${file.length}`), ["hebsync-wizdom-42", "hebsync-wizdom-41"]);
+  });
 });
