@@ -5,7 +5,7 @@ import { createRangeReader } from "../src/range.js";
 import { fakeStream, normalizeTorrentio, releaseConfig, seal, signRef, userConfig, verifyRef } from "../src/release.js";
 import { createApp } from "../src/app.js";
 import { parseSrt, serializeSrt } from "../src/srt.js";
-import { retime, textAnchors } from "../src/bridge.js";
+import { fillGaps, lineCoverage, retime, sameCut, textAnchors } from "../src/bridge.js";
 
 // ---- synthetic Matroska builder (timing only, no media) ----
 const vsize = n => { for (let len = 1; len <= 8; len++) if (n < 2 ** (7 * len) - 1) { const b = Buffer.alloc(len); let v = n; for (let i = len - 1; i >= 0; i--) { b[i] = v % 256; v = Math.floor(v / 256); } b[0] |= 0x80 >> (len - 1); return b; } };
@@ -265,7 +265,7 @@ test("personal subtitle list finds the exact cached TorBox file by size among sa
     assert.ok(close / out.length > 0.95, "retimed against file A, not same-name file B");
     assert.ok(!net.calls.paths.some(p => p.includes("c".repeat(40))), "uncached [TB download] stream never probed");
     const [miss] = await list(12345), redirect = await fetch(`${base}${localPath(miss.url)}`, { redirect: "manual" });
-    assert.equal(redirect.status, 302); assert.match(redirect.headers.get("location"), /\/fix\/0000000000000000\/12345\/wizdom\/42\.srt\?imdbId=tt11218290&season=2&episode=4&filename=Same\.mkv$/);
+    assert.equal(redirect.status, 302); assert.match(redirect.headers.get("location"), /\/fix\/0000000000000000\/12345\/wizdom\/42\.srt\?imdbId=tt11218290&season=2&episode=4&filename=Same\.mkv&unmatched=1$/);
   });
 });
 
@@ -470,13 +470,47 @@ test("retime keeps cues it has no anchors for, and never overlaps the next cue",
   assert.deepEqual(retime(cues, []), cues); assert.deepEqual(textAnchors([], []), []);
   assert.deepEqual(retime(cues, [[0, 1000], [6000, 4000]]).map(c => [c.start, c.end]), [[1000, 4000], [4000, 7000]]);
 });
-test("the list puts the subtitle that fits the playing file first and a known misfit last", async () => {
+test("the list keeps the subtitle that fits the playing file and drops a known misfit", async () => {
   const eng = englishCues(400, 1), other = englishCues(400, 5), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" };
   const { app, refCalls } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: hebrewSrt(other, [0], []), 42: hebrewSrt(eng, [3000], []) } });
   await withServer(app, async base => {
     const list = async extra => (await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/${extra}.json`)).json()).subtitles.map(x => x.id);
     assert.deepEqual(await list("filename=Movie.mkv"), ["hebsync-wizdom-41", "hebsync-wizdom-42"], "unknown file: order unchanged");
-    assert.deepEqual(await list(`filename=Movie.mkv&videoSize=${file.length}`), ["hebsync-wizdom-42", "hebsync-wizdom-41"]);
+    assert.deepEqual(await list(`filename=Movie.mkv&videoSize=${file.length}`), ["hebsync-wizdom-42"]);
     assert.equal(refCalls.length, 0, "ordering the list never looks up OpenSubtitles references");
+  });
+});
+
+test("the list leads with the fuller subtitle and shows two versions of the same cut once", async () => {
+  const eng = englishCues(400, 1), file = buildMkv({ cues: eng }), stream = { ...streamFor(hashA, 3, "Movie.mkv"), name: "[TB+] Torrentio" }, srt = (cues, text) => serializeSrt(cues.map((c, i) => ({ ...c, text: `${text} ${i}` })));
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: file }, streams: [stream], subs: { 41: srt(eng.filter((_, i) => i % 4), "חסר"), 42: srt(eng, "מלא"), 43: srt(eng, "נוסח") } });
+  await withServer(app, async base => {
+    const { subtitles } = await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/filename=Movie.mkv&videoSize=${file.length}.json`)).json();
+    assert.deepEqual(subtitles.map(x => x.id), ["hebsync-wizdom-42"]);
+  });
+});
+test("lines the Hebrew leaves out come from the translation that fits the file", async () => {
+  const eng = englishCues(400, 1), srt = (cues, text) => serializeSrt(cues.map((c, i) => ({ ...c, text: `${text} ${i}` }))), missing = i => i % 5 === 2;
+  const heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => !missing(i)));
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: { 42: heb }, extraFetch: mtFetch, providers: { osv3: osv3With({ 1: srt(eng, "right") }) } });
+  await withServer(app, async base => {
+    const out = parseSrt(await (await fetch(`${base}/rs/${movieRef()}/wizdom/42.srt`)).text());
+    assert.equal(out.length, 400); assert.match(out[2].text, /נכון 2/); assert.match(out[3].text, /שורה 3/); assert.ok(Math.abs(out[2].start - eng[2].start) < 50);
+  });
+});
+test("filling never overlaps, and skips a line that is already there at a slightly different time", () => {
+  const cues = [{ start: 1000, end: 3000, text: "שלום לכולם" }, { start: 9000, end: 11000, text: "להתראות" }];
+  const { cues: out, added } = fillGaps(cues, [{ start: 4000, end: 5000, text: "שלום לכולם" }, { start: 6000, end: 9200, text: "משפט חדש" }, { start: 9100, end: 10900, text: "כבר מכוסה" }, { start: 12000, end: 13000, text: "untranslated" }]);
+  assert.equal(added, 1); assert.deepEqual(out.map(c => [c.start, c.end]), [[1000, 3000], [6000, 9000], [9000, 11000]]);
+  assert.equal(lineCoverage(cues, cues), 1); assert.equal(lineCoverage([...cues, { start: 20000, end: 21000 }], cues), 2 / 3);
+  assert.ok(sameCut(cues, out)); assert.ok(!sameCut(cues, [{ start: 5000, end: 6000, text: "x" }]));
+});
+test("when the played file can't be identified, a subtitle timed to some English file says so", async () => {
+  const eng = englishCues(400, 1);
+  const { app } = releaseApp({ files: {}, streams: [], subs: { 42: hebrewSrt(eng, [0], []) }, reference: sameTiming(eng, "right"), providers: { osv3: osv3With({ 1: sameTiming(eng, "right") }) } });
+  await withServer(app, async base => {
+    const { subtitles } = await (await fetch(`${base}/u/${USER()}/subtitles/movie/tt31378509/filename=Movie.mkv&videoSize=999.json`)).json(), row = subtitles.find(x => x.id === "hebsync-wizdom-42");
+    const get = async url => (await fetch(base + url)).text(), first = await fetch(base + new URL(row.url).pathname, { redirect: "manual" }), to = new URL(first.headers.get("location"));
+    assert.match(await get(to.pathname + to.search), /הקובץ לא זוהה/); assert.doesNotMatch(await get(to.pathname + to.search.replace("&unmatched=1", "")), /הקובץ לא זוהה/);
   });
 });
