@@ -76,7 +76,7 @@ HebSync sends an identifying User-Agent. Operators must obtain their own OpenSub
 - A selected subtitle is aligned only against its own request. Failed gates return that same subtitle unmodified and mark the response filename with `[unsynced]`. When the sync simply needs longer than the serve timeout, the subtitle says so and asks to pick it again in a minute; the sync keeps running and is cached.
 - On the same path, a Hebrew file whose timing drifts irregularly is moved line by line: HebSync finds the English file it was timed to and follows the shared words to the English file that fits the video. The personal list is short: the subtitle that fits the video and covers most of its lines, the machine translation, and up to two others that fit but are cut differently.
 - When a Hebrew subtitle is moved onto the playing file through its English, stretches of lines your copy doesn't say, such as betting adverts recorded in another copy, are removed.
-- Subtitles HebSync timed to your exact file open with a short credit line when the first minute has room for it.
+- Subtitles HebSync timed to your exact file show a short credit 10 seconds before the first line, or in an empty space in the first 5 minutes.
 - Lines a synced Hebrew subtitle leaves out are filled in from the machine translation, when there is one or you added a Gemini key.
 - Piecewise alignment for mid-file cut changes runs on the release-bound path (MKV files with a text subtitle track, in any language, in `Cues`), and on the regular path only when OpenSubtitles matched the English reference to the exact file by hash.
 - No translation or subtitle generation.

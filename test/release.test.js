@@ -497,9 +497,9 @@ test("the list leads with the fuller subtitle and shows two versions of the same
     assert.deepEqual(subtitles.map(x => x.id), ["hebsync-wizdom-42"]);
   });
 });
-test("the credit goes in the first quiet moment, and is left out of a crowded opening", () => {
+test("the credit comes 10 seconds before the first line, or in the first empty space after an early start", () => {
   const at = starts => parseSrt(addCredit(serializeSrt(starts.map(s => ({ start: s, end: s + 2000, text: "שורה" }))))).filter(c => c.text.includes("HebSync add-on")).map(c => c.start);
-  assert.deepEqual(at([46000]), [1000]); assert.deepEqual(at([2000, 5000, 20000]), [7500]); assert.deepEqual(at(Array.from({ length: 40 }, (_, i) => i * 3000)), []);
+  assert.deepEqual(at([46000]), [36000]); assert.deepEqual(at([2000, 9000, 14000, 30000]), [16500]); assert.deepEqual(at(Array.from({ length: 120 }, (_, i) => i * 3000)), []);
 });
 test("a fill that fails is not started again on every request", async () => {
   const eng = englishCues(400, 1), heb = serializeSrt(eng.map((c, i) => ({ ...c, text: `שורה ${i}` })).filter((_, i) => i % 5 !== 2)); let searches = 0;
