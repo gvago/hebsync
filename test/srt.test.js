@@ -59,3 +59,8 @@ test("right-to-left fixes leave what the file does not prove alone, and stay fas
   fixRtl([{ text: "א" + " .".repeat(32000) + "ב" }, { text: " .".repeat(32000) + "א" + " -".repeat(32000) }]);
   assert.ok(Date.now() - start < 500, "a long run of punctuation is scanned once, not backtracked");
 });
+
+test("curly quotes are mirrored with the line, and a private-use glyph in the text survives", () => {
+  assert.deepEqual(rtl([".א", ".\u201cשלום\u201d"])[1], "\u201cשלום\u201d.");
+  assert.equal(rtl(["שלום \uE000 לך."])[0], "שלום \uE000 לך.");
+});
