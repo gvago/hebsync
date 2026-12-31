@@ -426,3 +426,12 @@ test("an English reference that contradicts the file's own timing never marks a 
     for (const path of ["wizdom/42", "mt/osv3.1"]) { const res = await fetch(`${base}/rs/${movieRef()}/${path}.srt`); assert.match(await res.text(), /HebSync: לא סונכרן/, path); assert.equal(res.headers.get("x-hebsync-status"), "unsynced", path); }
   });
 });
+
+test("an OpenSubtitles English file that fits is translated itself, not swapped for a free one that doesn't", async () => {
+  const eng = englishCues(400, 1), other = englishCues(400, 5);
+  const { app } = releaseApp({ files: { [`${hashA}-3`]: buildMkv({ cues: eng }) }, streams: [streamFor(hashA, 3, "Movie.mkv")], subs: {}, extraFetch: mtFetch, providers: { osv3: osv3With({ 1: sameTiming(other, "wrong") }), opensubtitles: { search: async () => [], reference: async () => null, download: async () => sameTiming(eng, "right") } } });
+  await withServer(app, async base => {
+    const res = await fetch(`${base}/rs/${movieRef()}/mt/opensubtitles.9.srt`), text = await res.text();
+    assert.equal(res.headers.get("x-hebsync-method"), "index", text.slice(0, 200)); assert.doesNotMatch(text, /שגוי/);
+  });
+});
