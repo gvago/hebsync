@@ -372,6 +372,7 @@ test("without TorBox or Real-Debrid, a Gemini or SubDL key still makes a persona
     assert.equal(userConfig(releaseConfig({ RELEASE_SYNC_SECRET: SECRET }), cfg).torrentio, null);
     const manifest = await (await fetch(`${base}/u/${cfg}/manifest.json`)).json();
     assert.deepEqual(manifest.resources, ["subtitles"]); assert.equal(manifest.name, "HebSync Personal"); assert.match(manifest.description, /no TorBox or Real-Debrid, translation off \(no Gemini key\), SubDL on/);
+    assert.equal(manifest.logo, "https://hebsync.example/logo.png"); assert.equal(manifest.background, "https://hebsync.example/background.png");
     assert.deepEqual((await (await fetch(`${base}/u/${cfg}/stream/series/tt1:1:2.json`)).json()).streams, []);
     const [row] = (await (await fetch(`${base}/u/${cfg}/subtitles/series/tt1:1:2.json`)).json()).subtitles;
     assert.match(row.url, /\/ru\//);
