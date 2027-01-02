@@ -84,13 +84,17 @@ test("rate limits trust CF-Connecting-IP only from Cloudflare addresses", async 
   });
 });
 
-test("the manifest carries a logo the server itself serves", async () => {
+test("the manifest carries a logo and a backdrop the server itself serves", async () => {
   const app = createApp({ cache: new MemoryCache(), env: { AI_VERIFY: "false", PUBLIC_BASE_URL: "https://hs.example" }, providers: {} });
   await withServer(app, async base => {
-    assert.equal((await (await fetch(`${base}/manifest.json`)).json()).logo, "https://hs.example/logo.png");
-    const logo = await fetch(`${base}/logo.png`);
-    assert.equal(logo.status, 200);
-    assert.equal(logo.headers.get("content-type"), "image/png");
+    const manifest = await (await fetch(`${base}/manifest.json`)).json();
+    assert.equal(manifest.logo, "https://hs.example/logo.png");
+    assert.equal(manifest.background, "https://hs.example/background.png");
+    for (const path of ["/logo.png", "/background.png"]) {
+      const image = await fetch(`${base}${path}`);
+      assert.equal(image.status, 200);
+      assert.equal(image.headers.get("content-type"), "image/png");
+    }
   });
 });
 
